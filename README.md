@@ -92,6 +92,7 @@ Every option is listed by `bash "scripts/install.sh" --help` / `.\install.ps1 -H
 | | |
 |---|---|
 | 📁 **Files** | Browse, upload any size (resumable), share links with PINs, Recycle Bin, search, WebDAV network drive, USB drives and SMB/NFS shares |
+| 🪟 **PC and phone sync** | The Windows and Android apps keep a folder on your PC or phone the same as one in Files, sending only what changed |
 | 🛍️ **Apps** | A 180-app Docker App Store (refreshable without updating Void OS), dashboard tiles, container management |
 | 🌍 **Remote access** | A built-in Cloudflare Quick Tunnel (no account, no open ports), a separate tunnel per app, a PIN gate in front of tunneled apps |
 | 💻 **Terminal** | Real shells in the browser, as many tabs as you like |
@@ -124,7 +125,7 @@ New features follow the same rule: enforce on the server at the moment of the ch
 1. [Install in detail](#-install-in-detail)
 2. [First run](#-first-run)
 3. [Using Void OS](#-using-void-os) — interface, files, apps, terminal
-4. [Cloud storage](#-cloud-storage)
+4. [PC sync (Windows app)](#-pc-sync-windows-app) and [cloud storage](#-cloud-storage)
 5. [External storage](#-external-storage)
 6. [Intercom](#-intercom)
 7. [Remote access](#-remote-access)
@@ -682,6 +683,100 @@ through tunnels and proxies.
 
 ---
 
+## 🪟 PC sync (Windows app)
+
+A folder on a Windows PC that stays the same as a folder in Files, like Dropbox, with only the parts of a file that changed
+travelling. Get it from **Settings → Windows app** (or `https://yourserver/pc`): one small program for Windows 10 and 11
+that installs for the signed-in Windows user without an administrator. It is not signed with a paid certificate, so Windows
+may say it "protected your PC" the first time: **More info → Run anyway**.
+
+**Setting it up.** Enter the server's address and press **Connect**. The browser opens, you sign in if needed (two-factor
+sign-in works) and press **Allow**; the app never sees your password. Then choose what to sync (**My Files**, **Shared** or
+another folder you can open) and where to keep it on the PC.
+
+**How it stays fast.**
+
+- A changed file is described in blocks; the PC finds the blocks the other side already has, wherever they have moved to,
+  and sends or fetches only the rest. Inserting a few bytes at the start of a large file costs a few kilobytes, in either
+  direction.
+- Renaming or moving a file or folder, on the PC or on the server, is one operation: nothing is sent again. A copy of a
+  file already in the folder is made on the server.
+- Small files travel many to a request, several transfers run at once, text is compressed, and large files go in pieces
+  that fit through Cloudflare. An interrupted upload or download carries on where it stopped.
+- Changes on the PC are noticed as they happen, and changes on the server (from the web page, a phone or another PC) reach
+  the PC within seconds.
+
+**What protects your files.**
+
+- Changed on both sides: both are kept; the PC's version gets *conflicted copy* in its name.
+- Removed on one side and changed on the other: the change wins.
+- Removed files go to the **Recycle Bin**: the server's, or Windows'. The version a change replaces on the server is kept
+  there too (at most once an hour for each file).
+- Removing many files at once **asks first**, and "Put them back" restores them.
+- A missing drive, a folder that was moved or emptied, a damaged sync record or a server folder that disappears stops
+  syncing with a message: it is never read as "everything was deleted".
+- A file another program is writing waits until it is finished; a file saved by renaming (as office programs do) isn't
+  taken for removed; nothing is half-written at either end, and every transfer is checked.
+- Links, mounted drives and folders on external drives aren't synced, and nothing is ever written through a link inside the
+  synced folder. Names Windows can't hold, and two names that differ only in capitals, stay on the server and are listed in
+  the app.
+- A folder you left out stays left out when the folder around it is renamed.
+
+**In Windows.** An icon next to the clock opens a box with the state, what is moving, how much was really sent for each
+file, pause, and your folder. File Explorer shows each item as synced, waiting or left out (the same status marks OneDrive
+and Dropbox use) and lists the folder in its sidebar. Settings cover starting with Windows, notifications, folders to leave
+out, names to ignore and speed limits. The app follows Windows' light or dark theme.
+
+**Uninstalling** (Windows' *Installed apps*, or Settings → About in the app) removes the program, its settings and sign-in,
+the startup, Start menu, sidebar and notification entries, the status marks and the hidden helper files in the synced
+folder, the downloaded installer, and unlinks the PC on the server (if the server can't be reached, it says so). **Your
+files stay**, on the PC and on the server. (Windows
+keeps a few logs of its own, such as its program prefetch files, that an app can't remove.)
+
+**Updating.** When the server has a newer app, the app offers it. It installs only a copy signed with the Void OS release
+key, so a server or a network in between can't hand it something else; a server run from the source code carries no
+signature, and the app is then fetched from its `/pc` page instead.
+
+**On the server.** Each linked PC or phone has its own key that works only for syncing. Remove one under **Settings →
+Folder sync**; changing or resetting a password (or restoring a backup that changes one) unlinks every PC and phone of
+that account. **Access Control** has a per-person *Folder sync* permission and a feature switch. Syncing stays inside the
+folders the account can already open, within storage quotas, and never moves or removes the folders Void OS is built
+from.
+
+### Folder sync on Android
+
+The Android app does the same with a folder on the phone. Open **Phone settings → Folder sync** (or the app's *Folder
+sync* shortcut), allow it to use the phone's files, and choose a folder on the server, a folder on the phone and any
+folders to leave out. The app connects itself with the sign-in it already has; nothing needs to be typed.
+
+Everything under *How it stays fast* and *What protects your files* above holds on the phone too: the same changed-parts
+transfer, moves, resumable and batched transfers, conflicted copies, the question before many files are removed, and the
+checks that a missing or swapped folder is never read as a deletion. What differs:
+
+- **When to sync.** *When something changes* leaves nothing on screen: the server wakes the phone through **Google push**
+  when the folder changes there (if push is set up), and Android's own checks pick up changes on the
+  phone. *All the time* keeps watch and moves changes within seconds; Android 13 and newer shows nothing for it, older
+  versions insist on a small silent notice while it watches. Android 13 and newer start with *All the time*, older ones
+  with *When something changes*. **Sync now**, in the app and on the Phone settings page, syncs at once either way, so
+  nothing depends on Google delivering a message. Without push, changes on the server arrive with Android's check (about
+  every 15 minutes).
+- **Notifications.** There is no standing "synced" or "syncing" notice. When files have been updated, one notification
+  says so, and later updates are added to that same one. It also tells you when many files are about to be removed or the
+  phone has to be connected again.
+- **Wi-Fi and charging.** It can wait for Wi-Fi (on by default) or for the charger. *Sync now* goes anyway.
+- **Removed files.** Android has no Recycle Bin for ordinary files, so what a sync removes from the phone is kept for 30
+  days inside the synced folder (`.voidsync/removed`) and can be put back from the app. What you remove on the phone goes
+  to the server's Recycle Bin.
+- **Status of each file.** Android lets no app mark files in its file browser, so the app's **Files** screen shows each
+  one as synced, waiting, left out or not synced.
+- **Files in use.** Android doesn't say when a program is writing a file, so a file is sent once it has been left alone
+  for a moment.
+- **Stopping.** *Stop syncing* (and signing out of the app) gives up the phone's key and takes the app's own files out of
+  the folder; your files stay on both sides. Uninstalling the app can't run anything, so it leaves the small hidden
+  `.voidsync` folder behind in the synced folder: stop syncing first to remove it.
+
+---
+
 ## ☁️ Cloud storage
 
 **Settings → Cloud storage** connects your own Dropbox or Google Drive account.
@@ -982,6 +1077,9 @@ downloaded against the public key built into `modules/updater.py` (`RELEASE_PUBK
 the repository it came from was taken over. A release with no signature is still installed for now and the update's log entry says
 "release not signed". Without the secret the workflow still builds and publishes, unsigned, and prints a warning.
 
+The Windows app inside a release is signed with the same key (`VoidOSSync.sig`, over its version and SHA-256); the app
+checks it before updating itself.
+
 ### A stable address (Cloudflare Worker)
 
 Quick Tunnel addresses change on every restart. For a permanent address, use a
@@ -1203,7 +1301,7 @@ switchable part of Void OS by category, like attaching and detaching modules. Ti
 the popup marks each change and says how many are **unsaved**, and nothing happens until you press **Confirm changes**. A review
 step shows what will be detached (with a warning where it matters, for example tunnels), then a short loading, then it is done.
 The features, by category: **Communication** (Chat, Intercom), **Media** (Photos, Draw), **Writing and notes** (Notes), **Files and sharing** (Share links, which
-include upload links; Websites; Ebook reader and Office preview; Network drive (WebDAV); Cloud storage and sync; External and network
+include upload links; Websites; Ebook reader and Office preview; PC sync (Windows app); Network drive (WebDAV); Cloud storage and sync; External and network
 drives), **Apps and containers** (Containers, App Store), **Remote access** (Tunnels, which include your own domain and the fixed
 workers.dev addresses), **System tools** (Server tuning: power mode, swap, stress test and scheduled reboot; Backup and restore;
 Terminal) and **Phones** (Android app, Google push).
@@ -1356,8 +1454,10 @@ A notes app inside Void OS (open it from the sidebar, or go to `/notes`). It can
   renaming or moving a note updates the links to it. Backlinks (with unlinked mentions), outgoing links, `#tags` (nested), an outline and a graph view (global or local to a note).
 - **Finding things.** Quick switcher (Ctrl+O), command palette (Ctrl+P), search across the vault (`path:` `file:` `tag:` `line:` `-word` `"phrase"` `/regex/`), bookmarks.
 - **Pictures and files** pasted or dropped into a note are saved in the vault wherever the setting says: the vault folder, a fixed folder, next to the note, or in a subfolder next to it.
-- **Canvases are Draw boards.** *Create new canvas* makes a board in your Drawings folder and a small `.canvas` file in the vault that points to it. Opening it takes over the whole window with
-  the full Draw app (its way back returns to Notes); `![[name.canvas]]` shows the board inside a note.
+- **Drawings.** *Create new drawing* makes an `.excalidraw.md` file in the vault, the format of the Excalidraw plugin of Markdown note apps, so the same drawing
+  opens there too. Opening one takes over the whole window with the full Draw app (its way back returns to Notes), and it is saved back into that file.
+  `![[name.excalidraw]]` shows its picture inside a note (`|400` sets the width); *Open as Markdown* shows the file's text. Plain `.excalidraw` files open the same way.
+- **Canvases.** A `.canvas` file that points to a Draw board (made by earlier versions) still opens, and `![[name.canvas]]` shows the board inside a note.
 - **Daily notes and templates** (`{{date}}`, `{{time}}`, `{{title}}`), hotkeys you can change, tabs and splits, and a layout that is remembered per vault.
 - **Community themes and snippets work.** The interface is built on standard CSS variable and class names, and Void's look is only their default values. Install a theme from the community
   list (Settings > Appearance > Browse: only the theme's `theme.css` and `manifest.json` are downloaded, from the theme's own GitHub repository), add a `theme.css` of your own, or switch on CSS snippets.
@@ -1420,6 +1520,12 @@ or go to `/draw`; it needs a signed-in account and can be switched off in Access
 - **Boards.** Everyone has their own boards. Each is a plain `.excalidraw` file in the **Drawings** folder of your own Files folder, so it
   counts against your space, shows up in Files, can be copied or backed up, and opens in any Excalidraw. Make, rename and delete boards from
   the **Boards** panel (a deleted board goes to the Recycle Bin and can be restored from there).
+- **Drawing files anywhere.** Right-click an `.excalidraw.md` or `.excalidraw` file in Files and choose **Open in Draw** (or open it from Notes): you draw on that
+  very file. A drawing note keeps the text you wrote above the drawing, its settings and its links; its words are listed in the note, so search finds them;
+  pictures you add are saved as files where the vault keeps attachments; and saving without a change leaves the file exactly as it was. Equations, embedded notes
+  and PDF pages that the plugin shows are kept untouched and appear as labelled boxes. Graphs, 3D objects and PDF or PowerPoint pages are switched off in these
+  files, because the plugin couldn't show them. If the file changes somewhere else while it is open, the newer version is loaded, and anything drawn meanwhile
+  is kept beside it as a *conflicted copy*. Such a file is renamed, moved, deleted and shared in Files, not from Draw. The code is `modules/draw_md.py`.
 - **Saving.** Automatic, a moment after you stop drawing, and when you leave the page. The corner says *Saved*, *Saving…* or *Not saved*. If a
   save can't go through (your space is full, the connection dropped) the page keeps your work in the browser and tries again. If the same board
   was changed from another tab or phone, the two versions are merged instead of one overwriting the other.

@@ -727,6 +727,10 @@ file, pause, and your folder. File Explorer shows each item as synced, waiting o
 and Dropbox use) and lists the folder in its sidebar. Settings cover starting with Windows, notifications, folders to leave
 out, names to ignore and speed limits. The app follows Windows' light or dark theme.
 
+**Void OS notifications on the PC.** What arrives in your bell on the server (reminders from Notes, security notices, finished
+jobs and the rest) also appears as a Windows notification while the app is running; clicking one opens that place in the
+browser. Switch it off under the app's **Settings → General → Void OS notifications**.
+
 **Uninstalling** (Windows' *Installed apps*, or Settings → About in the app) removes the program, its settings and sign-in,
 the startup, Start menu, sidebar and notification entries, the status marks and the hidden helper files in the synced
 folder, the downloaded installer, and unlinks the PC on the server (if the server can't be reached, it says so). **Your
@@ -737,7 +741,8 @@ keeps a few logs of its own, such as its program prefetch files, that an app can
 key, so a server or a network in between can't hand it something else; a server run from the source code carries no
 signature, and the app is then fetched from its `/pc` page instead.
 
-**On the server.** Each linked PC or phone has its own key that works only for syncing. Remove one under **Settings →
+**On the server.** Each linked PC or phone has its own key that works only for syncing (a linked PC can also read the
+account's new notifications, for the above). Remove one under **Settings →
 Folder sync**; changing or resetting a password (or restoring a backup that changes one) unlinks every PC and phone of
 that account. **Access Control** has a per-person *Folder sync* permission and a feature switch. Syncing stays inside the
 folders the account can already open, within storage quotas, and never moves or removes the folders Void OS is built
@@ -871,7 +876,10 @@ Add a **sync pair**: a local folder, an optional cloud folder and an interval
 - if both sides change a file, the newer one wins and the older is renamed aside
   rather than lost;
 - removing a pair stops it without deleting files anywhere;
-- a failing pair notifies you once, and again when it recovers;
+- short trouble on the cloud's side (a server error, "slow down", a dropped connection) is tried again after 30 seconds,
+  2, 5 and then every 10 minutes at most, and is only announced if it lasts half an hour; what needs you (a sign-in that
+  no longer works, a full disk or account, sync stopping to protect your files) is announced at once. Either way it is one
+  notice, and one more when the pair recovers;
 - disconnecting the account stops its pairs; deleting a user removes theirs;
   demoting someone removes pairs whose folder their new rank can't open.
 
@@ -1464,7 +1472,26 @@ A notes app inside Void OS (open it from the sidebar, or go to `/notes`). It can
   They live in the vault's `.void-notes/themes` and `.void-notes/snippets` folders. Themes can restyle everything but can't send anything out (the page's policy allows
   pictures from the vault and the browser only).
 
-Code: the server is `modules/notes.py` (vaults, tree, read/write, index, search, themes); the page is `modules/notes-app/` (CodeMirror 6, markdown-it, KaTeX, Mermaid, d3-force), built with
+### Calendar
+
+A calendar over the notes of a vault (the calendar button under the command palette, or Alt+C). Nothing is kept anywhere else: what it shows is written in the notes.
+
+- **Items.** A note with a date at its top is an item: `date: 2026-12-05 14:00`, with `end`, `repeat: every 2 weeks on mon, wed until 2027-03-01`, `remind: [1d, 30m]`, `done`,
+  `nag: 10m` (remind again until done), `for: name` (remind up to five other accounts, where messaging them is allowed, from a
+  vault in your own folders; each person can turn reminders from others off in the calendar's settings), `color` and `tz`. Dated task lines
+  (`- [ ] pay rent 📅 2026-12-05 ⏰ 09:00`, or `@due(...)`) and `@remind(2026-12-07 10:00)` marks in any note show up too.
+- **Views.** Month, week, hours, list and a habits board, saved per vault with their own filters, colour rules and sorting. Drag to move, drag an edge to make longer, select several.
+  *Quick add* takes words (`call mum tomorrow 6pm every sunday remind 1h before`). `?` in the calendar lists the keys.
+- **Reminders** are sent by the server, so they arrive with every page closed: in the bell and as a notice on the dashboard (Open, Snooze, Done), and on the phone app, which also sets
+  its own alarms so they ring when the server can't be reached. All-day time, quiet hours and morning and evening summaries are in the calendar's settings. The Super User can have their
+  own reminders sent to the server's ntfy topic too.
+- **In other notes.** A ` ```calendar ` code block shows a month or a list inside a note, and `{{events}}` in a template becomes the day's items. A template with `template-repeat` makes a note on its own schedule.
+- **Other calendars.** Import an `.ics` file, follow another calendar's address (read-only, fetched hourly, public addresses only), or give a vault a private `.ics` address of its own for
+  another calendar app. Anyone who has that address can read the vault's calendar; remove it to end that.
+- **Phone app.** Notifications with Snooze and Done, an *Up next* home screen widget, and *Make a reminder* when text is shared to the app. The dashboard has an *Up next* list.
+
+Code: the server is `modules/notes.py` (vaults, tree, read/write, index, search, themes) and for the calendar `modules/notes_dates.py`, `notes_calendar.py`, `notes_reminders.py` and `notes_ics.py`;
+the page is `modules/notes-app/` (CodeMirror 6, markdown-it, KaTeX, Mermaid, d3-force), built with
 `cd modules/notes-app && npm install && npm run build` into `static/notes/` (git-ignored; the release workflow builds it, like Draw).
 
 ## 🌐 Websites
@@ -1896,7 +1923,7 @@ looking empty.
 | A feature says something is missing | the message names the package or tool to install |
 | Who did what, when | Access Control → Activity Log |
 | Tunnel not working | Settings → Remote access (status, link check, cloudflared output) |
-| A cloud sync keeps failing | the bell notification names the reason; `rm -f ~/.cache/rclone/bisync/*.lck` clears a stuck lock by hand |
+| A cloud sync keeps failing | the bell notification and the line under the pair in Settings name the reason; the Activity Log keeps what the service reported; `rm -f ~/.cache/rclone/bisync/*.lck` clears a stuck lock by hand |
 
 Common issues:
 

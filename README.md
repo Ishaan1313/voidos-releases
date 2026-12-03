@@ -660,6 +660,36 @@ A container that is restarting or exited with an error also gets a **Why?**
 button that explains the cause in plain words.
 Start/stop/restart/remove are written to the activity log.
 
+### Clipboard and "send to device"
+
+**Clipboard** (in the sidebar) hands text, links and small files from one of your devices to another, or to all of them. Type or paste something,
+choose where it goes (all your devices, other browsers, or one phone or PC) and send.
+
+- **On the phone:** share text, a link or one file to Void OS and choose **Send to my other devices**. What arrives on the phone shows as a notification with a
+  **Copy** button (text), **Open** (a link) or a download to the Downloads folder (a file).
+- **On the PC:** the tray icon's menu has **Send my clipboard to my devices** and **Send a file to my devices**. What arrives shows as a notice; click it to copy,
+  open or save. Settings can copy received text straight onto the clipboard.
+- **Limits:** text up to 20,000 characters, files up to 25 MB (8 MB from the phone), 40 items per account, gone after a day. An item is only ever seen by the account that sent it; a device
+  is not told about what it sent itself; files are only handed out as downloads.
+
+### OpenClaw (optional)
+
+Only while **OpenClaw** is installed from the App Store, **Settings > Assistants** (admins) lets it work with this server. **Connect OpenClaw** writes a small skill called
+`voidos` into OpenClaw's workspace, together with an access token, and OpenClaw can then use your files, notes, calendar, clipboard and notifications:
+
+- **Limits you choose:** tick what it may do, and pick the one folder it can use from a list of the folders your account can open (the default is an `Assistant` folder in your own
+  files). It acts as the account that connected it, so one person at a time; connecting again takes it over. It can never delete files or change settings, accounts or apps.
+- **Always under your control:** the token works only on `/api/agent/...`, is stored hashed, is rate limited, and ends when you press **Disconnect**, when OpenClaw is uninstalled, or
+  when the account's password is changed or the account removed.
+- **OpenClaw installed another way:** the Super User can tick "My OpenClaw is installed another way" in the same page, pick what it may do, its folder and this server's address, and
+  download a small zip (the skill, the helper and a config with a token of its own) to unpack into OpenClaw's skills folder (`~/.openclaw/workspace/skills`). Limited mode only. Such an
+  OpenClaw already has its own user's access to its computer, so these limits cover only what goes through Void OS.
+- **Full control (Super User only):** a separate switch, off unless the Super User turns it on with their password for a day, a week or until they turn it off. The token then acts as the Super
+  User on the whole server. It can still never change passwords or two-factor settings, hand over the Super User role, manage access tokens, sign people out, export or restore a backup, clear the
+  activity log, open the terminal, make or change accounts, make phone or PC links or sessions, install updates or an app with an edited definition, or use the system drive or Void OS's own files.
+  With **Ask me before it deletes or stops anything** (on by default) deleting, stopping, restarting and installing an app wait for the Super User to press **Approve** in the bell, once per call.
+  Every change it makes is in the activity log and in a log of its own, and turning it on raises a notice.
+
 ### Terminal
 
 A full shell in the browser, on the same port as everything else, so it works

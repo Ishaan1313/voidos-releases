@@ -1496,7 +1496,7 @@ A notes app inside Void OS (open it from the sidebar, or go to `/notes`). It can
   opens there too. Opening one takes over the whole window with the full Draw app (its way back returns to Notes), and it is saved back into that file.
   `![[name.excalidraw]]` shows its picture inside a note (`|400` sets the width); *Open as Markdown* shows the file's text. Plain `.excalidraw` files open the same way.
 - **Canvases.** A `.canvas` file that points to a Draw board (made by earlier versions) still opens, and `![[name.canvas]]` shows the board inside a note.
-- **Daily notes and templates** (`{{date}}`, `{{time}}`, `{{title}}`), hotkeys you can change, tabs and splits, and a layout that is remembered per vault.
+- **Daily notes**, hotkeys you can change, tabs and splits, and a layout that is remembered per vault.
 - **Community themes and snippets work.** The interface is built on standard CSS variable and class names, and Void's look is only their default values. Install a theme from the community
   list (Settings > Appearance > Browse: only the theme's `theme.css` and `manifest.json` are downloaded, from the theme's own GitHub repository), add a `theme.css` of your own, or switch on CSS snippets.
   They live in the vault's `.void-notes/themes` and `.void-notes/snippets` folders. Themes can restyle everything but can't send anything out (the page's policy allows
@@ -1515,7 +1515,7 @@ A calendar over the notes of a vault (the calendar button under the command pale
 - **Reminders** are sent by the server, so they arrive with every page closed: in the bell and as a notice on the dashboard (Open, Snooze, Done), and on the phone app, which also sets
   its own alarms so they ring when the server can't be reached. All-day time, quiet hours and morning and evening summaries are in the calendar's settings. The Super User can have their
   own reminders sent to the server's ntfy topic too.
-- **In other notes.** A ` ```calendar ` code block shows a month or a list inside a note, and `{{events}}` in a template becomes the day's items. A template with `template-repeat` makes a note on its own schedule.
+- **In other notes.** A ` ```calendar ` code block shows a month or a list inside a note.
 - **Other calendars.** Import an `.ics` file, follow another calendar's address (read-only, fetched hourly, public addresses only), or give a vault a private `.ics` address of its own for
   another calendar app. Anyone who has that address can read the vault's calendar; remove it to end that.
 - **Phone app.** Notifications with Snooze and Done, an *Up next* home screen widget, and *Make a reminder* when text is shared to the app. The dashboard has an *Up next* list.

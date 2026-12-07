@@ -19,6 +19,10 @@
  *      dashboard: Settings → Variables → add  KEY_NAME = app_<tile id>
  *      (one separate Worker per app; leave unset for the dashboard).
  *
+ * The secret PROXY_KEY belongs only on a Worker in front of Void OS itself (the dashboard's and Photos'). With it the Worker tells Void OS
+ * the visitor's own address and country; without it Void OS only sees the Worker's. Void OS sets it when it uploads those Workers. For one
+ * made by hand, add the same long random text as the Worker secret PROXY_KEY and as VOID_PROXY_KEY in Void OS's .env.
+ *
  * A Worker can also be the front door of one part of Void OS: with  START_PATH = /photos  a visit to its bare address
  * (https://<name>.<account>.workers.dev/) lands on that page. Void OS makes such a Worker for the Photos app.
  *
@@ -78,6 +82,13 @@ export default {
       // their Host (Downtify's "Cross-site request refused") accept it when a proxy they trust says which address was really used.
       forward.headers.set("X-Forwarded-Host", incoming.host);
       forward.headers.set("X-Forwarded-Proto", incoming.protocol.replace(":", ""));
+      // Void OS would otherwise see this Worker's address and location, not the visitor's. Whatever a visitor sent under these names is dropped.
+      for (const h of ["X-Void-Proxy", "X-Void-Client-IP", "X-Void-Client-Country"]) forward.headers.delete(h);
+      if (env.PROXY_KEY) {                          // only on a Worker in front of Void OS itself: an app must never be handed the key
+        forward.headers.set("X-Void-Proxy", env.PROXY_KEY);
+        forward.headers.set("X-Void-Client-IP", request.headers.get("CF-Connecting-IP") || "");
+        forward.headers.set("X-Void-Client-Country", (request.cf && request.cf.country) || "");
+      }
       response = await fetch(forward, { redirect: "manual", cf: { connectTimeout: 2000 } });
     } catch (e) {
       return down(env, key, "Void OS isn't reachable right now — it may be restarting.", 503, "unreachable");

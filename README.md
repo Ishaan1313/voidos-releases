@@ -759,7 +759,8 @@ out, names to ignore and speed limits. The app follows Windows' light or dark th
 
 **Void OS notifications on the PC.** What arrives in your bell on the server (reminders from Notes, security notices, finished
 jobs and the rest) also appears as a Windows notification while the app is running; clicking one opens that place in the
-browser. Switch it off under the app's **Settings → General → Void OS notifications**.
+browser. Switch it off under the app's **Settings → General → Void OS notifications**. When the app starts, it also shows the
+unread ones that arrived while it wasn't running (more than three become one line); **Show what you missed** turns that off.
 
 **Uninstalling** (Windows' *Installed apps*, or Settings → About in the app) removes the program, its settings and sign-in,
 the startup, Start menu, sidebar and notification entries, the status marks and the hidden helper files in the synced
@@ -1191,7 +1192,10 @@ Immich, code-server) work cleanly.
   passwordless `sudo` (`sudo -n systemctl reboot` must work); without it the switch can't be turned on and the page says why.
 - **Updating the dashboard's own Worker** (e.g. `voidos.you.workers.dev`): Settings > App addresses > *Void OS's own address*. Enter the Worker's name
   and Void OS uploads the current Worker code to it through the connected token. The Worker's variables (the KV binding, `KEY_NAME`, secrets) are kept;
-  only the code changes. With *Update it by itself after Void OS updates* on, a newer Worker code is put there shortly after Void OS starts.
+  only the code changes (and the secret below is added). With *Update it by itself after Void OS updates* on, it is uploaded again shortly after every update. A dashboard Worker you made by hand and never named here is found by itself (it has to run Void OS's Worker code, use the same KV namespace and be the only such one) and kept up to date too, which replaces any edit of yours in it; switch the option off to prevent that. Every other Worker Void OS made (apps, websites, Photos) is refreshed after every update as well, and an upload that fails is tried again.
+- **Real visitor addresses behind the Worker**: Cloudflare shows Void OS the Worker's own address and location, so Sessions, the activity log and the sign-in
+  lockout would all see Cloudflare. The dashboard and Photos Workers that Void OS uploads therefore get a secret, `PROXY_KEY`, and with it say who the visitor is.
+  For a Worker made by hand, add that secret to the Worker and the same text to `.env` as `VOID_PROXY_KEY`.
 - **A Photos address**: once Workers are connected, Void OS makes a Worker of its own for Photos by itself (`photos.you.workers.dev`, or `voidos-photos` / `void-photos` if `photos` is
   taken; it never touches a Worker it did not make). It forwards to the dashboard like the dashboard's Worker and sends its bare address to `/photos`, so opening it on a phone starts the Photos app,
   ready to install on the home screen. Settings > App addresses > *Photos address* shows it, renames it, removes it, or turns the automatic part off; the Photos app's menu has *Copy this app's address*.

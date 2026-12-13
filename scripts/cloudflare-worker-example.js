@@ -47,6 +47,10 @@
 // Statuses that mean "the server behind the tunnel is down" (500-504, and Cloudflare's own 52x / 530 / 1016 tunnel errors).
 const SERVER_DOWN = [500, 502, 503, 504, 521, 522, 523, 524, 530, 1016];
 
+// Headers only a proxy (this Worker) may say anything with: what a visitor sends under them is never passed on. Every X-Forwarded-* goes too.
+const UNTRUSTED = ["X-Void-Proxy", "X-Void-Client-IP", "X-Void-Client-Country", "X-Void-Site", "X-Void-Pin", "Forwarded", "X-Real-IP",
+  "True-Client-IP", "X-Client-IP"];
+
 export default {
   async fetch(request, env) {
     if (env.SITE_PREFIX) return site(request, env);      // a public website made by Void OS (see site() below)
@@ -78,15 +82,19 @@ export default {
       // Same method, headers and body; fetch() sets Host from the new URL. A short connect timeout makes a dead tunnel
       // show the offline page quickly instead of hanging, and DNS failures land in the catch below.
       const forward = new Request(upstream.toString(), request);
+      // Whatever a visitor sent under the names Void OS and apps trust from a proxy is dropped first; the ones set here follow.
+      for (const h of UNTRUSTED) forward.headers.delete(h);
+      for (const h of [...forward.headers.keys()]) if (h.startsWith("x-forwarded-")) forward.headers.delete(h);
+      const visitor = request.headers.get("CF-Connecting-IP") || "";      // Cloudflare's own: a visitor can't set it
+      if (visitor) forward.headers.set("X-Forwarded-For", visitor);
       // The app sees the tunnel's address as Host, but the browser is on this Worker's address. Apps that refuse a page whose address is not
       // their Host (Downtify's "Cross-site request refused") accept it when a proxy they trust says which address was really used.
       forward.headers.set("X-Forwarded-Host", incoming.host);
       forward.headers.set("X-Forwarded-Proto", incoming.protocol.replace(":", ""));
-      // Void OS would otherwise see this Worker's address and location, not the visitor's. Whatever a visitor sent under these names is dropped.
-      for (const h of ["X-Void-Proxy", "X-Void-Client-IP", "X-Void-Client-Country"]) forward.headers.delete(h);
+      // Void OS would otherwise see this Worker's address and location, not the visitor's.
       if (env.PROXY_KEY) {                          // only on a Worker in front of Void OS itself: an app must never be handed the key
         forward.headers.set("X-Void-Proxy", env.PROXY_KEY);
-        forward.headers.set("X-Void-Client-IP", request.headers.get("CF-Connecting-IP") || "");
+        forward.headers.set("X-Void-Client-IP", visitor);
         forward.headers.set("X-Void-Client-Country", (request.cf && request.cf.country) || "");
       }
       response = await fetch(forward, { redirect: "manual", cf: { connectTimeout: 2000 } });

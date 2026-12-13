@@ -13,6 +13,9 @@
 #    bash "scripts/install.sh" --yes     accept all defaults (unattended)
 #    bash "scripts/install.sh" --help    every option
 #
+#  It can set the machine up as a normal server (Standalone), as the Nexus of a
+#  Hive Network, or as a node that only works for a Nexus (--role node).
+#
 #  Run from the web it first downloads the newest release (the main branch when
 #  there is none yet) into ~/voidos (VOIDOS_DIR=/opt/voidos picks another folder).
 #  Safe to re-run: it updates the Python packages, keeps your .env and data,
@@ -97,7 +100,7 @@ fi
 
 # ── options ───────────────────────────────────────────────────────────
 ASSUME_YES=0; NO_SERVICE=0; NO_START=0; UNINSTALL=0; PRIVATE_PY=0
-OPT_PORT=""; OPT_ROOT=""; WITH=""; WITHOUT=""
+OPT_PORT=""; OPT_ROOT=""; WITH=""; WITHOUT=""; ROLE=""; OPT_JOIN=""; STANDBY=0
 usage() {
   cat <<EOF
 Void OS installer
@@ -105,6 +108,11 @@ Void OS installer
   bash "scripts/install.sh" [options]
 
   -y, --yes              Don't ask questions; use defaults (or the options below)
+      --role ROLE        standalone (default), nexus (other devices can join it) or
+                         node (only works for a Nexus; installs just the node program)
+      --join CODE        With --role node: the join code from the Nexus's Nodes page
+      --standby          This server stands by for a Nexus: open the Hive port,
+                         so devices can reach it when it takes over
       --port N           Web port (default 7777)
       --file-root DIR    Folder shown in the Files tab (default ~/voidos-files)
       --with LIST        Also install these features (comma-separated)
@@ -136,6 +144,9 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -y|--yes) ASSUME_YES=1 ;;
+    --role) ROLE="${2:?--role needs standalone, nexus or node}"; shift ;;
+    --join) OPT_JOIN="${2:?--join needs the code from the Nexus}"; shift ;;
+    --standby) STANDBY=1 ;;
     --port) OPT_PORT="${2:?--port needs a number}"; shift ;;
     --file-root) OPT_ROOT="${2:?--file-root needs a folder}"; shift ;;
     --with) WITH="${2:?--with needs a list}"; shift ;;
@@ -149,6 +160,9 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+case "$ROLE" in ""|standalone|nexus|node) ;; *) echo "--role must be standalone, nexus or node"; exit 2 ;; esac
+[[ -n $OPT_JOIN && -z $ROLE ]] && ROLE=node
+NODE_DIR=/opt/voidos-node; NODE_SERVICE=voidos-node; NODE_USER=voidnode
 
 # ── look ──────────────────────────────────────────────────────────────
 UTF8=0; [[ "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" =~ [Uu][Tt][Ff]-?8 ]] && UTF8=1
@@ -248,6 +262,11 @@ fi
 RUN_HOME="$(getent passwd "$RUN_USER" 2>/dev/null | cut -d: -f6 || true)"; RUN_HOME="${RUN_HOME:-$HOME}"
 RUN_GROUP="$(id -gn "$RUN_USER" 2>/dev/null || echo "$RUN_USER")"
 as_root() { if [[ -z $SUDO ]]; then "$@"; else sudo "$@"; fi; }
+as_node() {  # a node's folder belongs to the node's user, so nothing in it is ever run as root once it is theirs
+  if command -v runuser >/dev/null 2>&1; then as_root runuser -u "$NODE_USER" -- "$@"
+  elif command -v sudo >/dev/null 2>&1; then sudo -u "$NODE_USER" "$@"
+  else su -s /bin/sh "$NODE_USER" -c 'exec "$0" "$@"' "$@"; fi          # Alpine as it comes: only su
+}
 as_user() {  # files Void OS writes must belong to the account it runs as
   if [[ $EUID == 0 && $RUN_USER != root ]]; then sudo -u "$RUN_USER" -H "$@"; else "$@"; fi
 }
@@ -343,7 +362,226 @@ install_feature_pkgs() {
   ok "$label (installed one by one)"
 }
 
+node_restore() {  # a re-run that stops half-way (no network, say) must not leave a node that worked until now dead
+  [[ -d ${NODE_DIR:?}/.venv.old ]] || return 0
+  local e
+  for e in .venv .tools; do
+    [[ -d $NODE_DIR/$e.old ]] || continue
+    rm -rf "${NODE_DIR:?}/$e"; mv "$NODE_DIR/$e.old" "$NODE_DIR/$e"
+  done
+  chown -R "$NODE_USER:$(id -gn "$NODE_USER")" "$NODE_DIR" && systemctl start "$NODE_SERVICE" >/dev/null 2>&1 && warn "The node was started again as it was"
+}
+
+APPS_DIR=/usr/local/lib/voidos-node-apps          # the app helper's own copy, which only root can change
+node_apps_install() {  # the root helper that runs Docker for signed app jobs; switched on later with: voidos-node apps on
+  if ! command -v docker >/dev/null 2>&1 || [[ $HAS_SYSTEMD == 0 ]]; then
+    info "Apps on this node need Docker and systemd: install Docker, then run this installer again"; return 0
+  fi
+  if [[ $PY == "$NODE_DIR"/* ]]; then warn "Apps on this node need the system's own Python 3.10 or newer"; return 0; fi
+  rm -rf "$APPS_DIR"; mkdir -p "$APPS_DIR"
+  cp -R "$SOURCE_DIR/modules" "$APPS_DIR/modules"          # from the downloaded copy, never from the node's folder
+  [[ -d $SOURCE_DIR/pyarmor_runtime_000000 ]] && cp -R "$SOURCE_DIR/pyarmor_runtime_000000" "$APPS_DIR/"
+  if ! { "$PY" -m venv "$APPS_DIR/.venv" && "$APPS_DIR/.venv/bin/python" -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
+    rm -rf "$APPS_DIR"; warn "The app helper could not be set up (see $LOG); the rest of the node works"; return 0
+  fi
+  cat >"$APPS_DIR/run" <<EOF
+#!/bin/sh
+exec "$APPS_DIR/.venv/bin/python" -I -c "import sys; sys.path.insert(0, '$APPS_DIR'); from modules.hive import apphelper; sys.exit(apphelper.main(sys.argv[1:]))" "\$@"
+EOF
+  cp "$SOURCE_DIR/VERSION" "$APPS_DIR/VERSION" 2>/dev/null || true            # (the node reports it, so the Nexus can say when it is behind)
+  chmod 755 "$APPS_DIR/run"; chown -R root:root "$APPS_DIR"; chmod -R go+rX "$APPS_DIR"
+  cat >"/etc/systemd/system/$NODE_SERVICE-apps.service" <<EOF
+[Unit]
+Description=Void OS node: apps (runs Docker for jobs signed by the Nexus)
+After=docker.service
+
+[Service]
+ExecStart=$APPS_DIR/run serve $NODE_USER
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload >>"$LOG" 2>&1 || true
+  if [[ -f /etc/voidos-node/apps.json ]]; then systemctl restart "$NODE_SERVICE-apps" >>"$LOG" 2>&1 || true; ok "App helper updated"
+  else ok "App helper ready. To let your Nexus run apps here: ${B}sudo voidos-node apps on${R}"; fi
+}
+
+SCRIPTS_DIR=/usr/local/lib/voidos-node-scripts    # the script runner's copy: root's, so a script can't change it
+SCRIPT_USER=voidscript
+node_scripts_install() {  # runs your Python scripts as a user of their own; switched on later with: voidos-node scripts on
+  if [[ $HAS_SYSTEMD == 0 || $PY == "$NODE_DIR"/* ]]; then info "Scripts on this node need systemd and the system's own Python 3.10 or newer"; return 0; fi
+  if ! id "$SCRIPT_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --home-dir /var/lib/voidos-node-scripts --no-create-home --shell /usr/sbin/nologin "$SCRIPT_USER" >>"$LOG" 2>&1 \
+      || { addgroup -S "$SCRIPT_USER" && adduser -S -D -H -h /var/lib/voidos-node-scripts -s /sbin/nologin -G "$SCRIPT_USER" "$SCRIPT_USER"; } >>"$LOG" 2>&1 \
+      || { warn "Couldn't create the $SCRIPT_USER user, so this node can't run scripts"; return 0; }
+  fi
+  # the node program joins the scripts' group to reach the runner's socket; the scripts' user is in no group of the node's
+  usermod -aG "$SCRIPT_USER" "$NODE_USER" >>"$LOG" 2>&1 || addgroup "$NODE_USER" "$SCRIPT_USER" >>"$LOG" 2>&1 \
+    || { warn "Couldn't connect the node to the script runner"; return 0; }
+  mkdir -p "$SCRIPTS_DIR"; rm -rf "$SCRIPTS_DIR/modules" "$SCRIPTS_DIR/pyarmor_runtime_000000"      # (libraries you added stay)
+  cp -R "$SOURCE_DIR/modules" "$SCRIPTS_DIR/modules"
+  [[ -d $SOURCE_DIR/pyarmor_runtime_000000 ]] && cp -R "$SOURCE_DIR/pyarmor_runtime_000000" "$SCRIPTS_DIR/"
+  if ! { "$PY" -m venv "$SCRIPTS_DIR/.venv" && "$SCRIPTS_DIR/.venv/bin/python" -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
+    rm -rf "$SCRIPTS_DIR"; warn "The script runner could not be set up (see $LOG); the rest of the node works"; return 0
+  fi
+  cat >"$SCRIPTS_DIR/run" <<EOF
+#!/bin/sh
+exec "$SCRIPTS_DIR/.venv/bin/python" -I -c "import sys; sys.path.insert(0, '$SCRIPTS_DIR'); from modules.hive import script; sys.exit(script.main(sys.argv[1:]))" "\$@"
+EOF
+  cp "$SOURCE_DIR/VERSION" "$SCRIPTS_DIR/VERSION" 2>/dev/null || true
+  chmod 755 "$SCRIPTS_DIR/run"; chown -R root:root "$SCRIPTS_DIR"; chmod -R go+rX,go-w "$SCRIPTS_DIR"
+  cat >"/etc/systemd/system/$NODE_SERVICE-scripts.socket" <<EOF
+[Unit]
+Description=Void OS node: where the node program hands scripts to the runner
+
+[Socket]
+ListenStream=/run/voidos-node-scripts.sock
+SocketUser=root
+SocketGroup=$SCRIPT_USER
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target
+EOF
+  cat >"/etc/systemd/system/$NODE_SERVICE-scripts.service" <<EOF
+[Unit]
+Description=Void OS node: scripts (signed by the Nexus, run as $SCRIPT_USER)
+After=network-online.target
+Requires=$NODE_SERVICE-scripts.socket
+
+[Service]
+User=$SCRIPT_USER
+Group=$SCRIPT_USER
+ExecStart=$SCRIPTS_DIR/run serve
+StateDirectory=voidos-node-scripts
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+InaccessiblePaths=-$NODE_DIR/settings
+LimitNPROC=400
+LimitNOFILE=4096
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TasksMax=256
+MemoryMax=80%
+Nice=5
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload >>"$LOG" 2>&1 || true
+  if [[ -f /etc/voidos-node/scripts.json ]]; then
+    systemctl enable --now "$NODE_SERVICE-scripts.socket" >>"$LOG" 2>&1 || true
+    systemctl restart "$NODE_SERVICE-scripts" >>"$LOG" 2>&1 || true; ok "Script runner updated"
+  else ok "Script runner ready. To let your Nexus run scripts here: ${B}sudo voidos-node scripts on${R}"; fi
+}
+
+UPDATER_DIR=/usr/local/lib/voidos-node-updater    # root's own copy of the program that brings the two helpers up to date
+node_updater_install() {  # lets the Nexus update the helpers above; switched on later with: voidos-node helpers on
+  if [[ $HAS_SYSTEMD == 0 || $PY == "$NODE_DIR"/* ]]; then return 0; fi
+  [[ -d $APPS_DIR || -d $SCRIPTS_DIR ]] || return 0                       # no helpers, nothing to update
+  mkdir -p "$UPDATER_DIR/scripts"; rm -rf "$UPDATER_DIR/modules" "$UPDATER_DIR/pyarmor_runtime_000000"
+  cp -R "$SOURCE_DIR/modules" "$UPDATER_DIR/modules"                      # from the downloaded copy, never from the node's folder
+  [[ -d $SOURCE_DIR/pyarmor_runtime_000000 ]] && cp -R "$SOURCE_DIR/pyarmor_runtime_000000" "$UPDATER_DIR/"
+  cp "$SOURCE_DIR/scripts/update.py" "$UPDATER_DIR/scripts/update.py"      # it holds the release key the downloads are checked against
+  if ! { "$PY" -m venv "$UPDATER_DIR/.venv" && "$UPDATER_DIR/.venv/bin/python" -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
+    rm -rf "$UPDATER_DIR"; warn "The helper updater could not be set up (see $LOG); the rest of the node works"; return 0
+  fi
+  cat >"$UPDATER_DIR/run" <<EOF
+#!/bin/sh
+exec "$UPDATER_DIR/.venv/bin/python" -I -c "import sys; sys.path.insert(0, '$UPDATER_DIR'); from modules.hive import helperupdate; sys.exit(helperupdate.main(sys.argv[1:]))" "\$@"
+EOF
+  cp "$SOURCE_DIR/VERSION" "$UPDATER_DIR/VERSION" 2>/dev/null || true
+  chmod 755 "$UPDATER_DIR/run"; chown -R root:root "$UPDATER_DIR"; chmod -R go+rX,go-w "$UPDATER_DIR"
+  cat >"/etc/systemd/system/$NODE_SERVICE-helpers.service" <<EOF
+[Unit]
+Description=Void OS node: lets the Nexus update the helpers (runs as root, takes only signed jobs)
+After=network-online.target
+
+[Service]
+ExecStart=$UPDATER_DIR/run serve $NODE_USER
+RuntimeDirectory=voidos-node-helpers
+RuntimeDirectoryMode=0755
+StateDirectory=voidos-node-helpers
+StateDirectoryMode=0700
+ProtectSystem=strict
+ReadWritePaths=/usr/local/lib
+ProtectHome=yes
+PrivateTmp=yes
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload >>"$LOG" 2>&1 || true
+  if [[ -f /etc/voidos-node/helpers.json ]]; then systemctl restart "$NODE_SERVICE-helpers" >>"$LOG" 2>&1 || true; ok "Helper updater updated"
+  else ok "Helper updater ready. To let your Nexus update this node's helpers: ${B}sudo voidos-node helpers on${R}"; fi
+}
+
 # ── uninstall ─────────────────────────────────────────────────────────
+if [[ $UNINSTALL == 1 && ( $ROLE == node || -f $VOIDOS_DIR/.node-only || ( ( -f /etc/systemd/system/$NODE_SERVICE.service || -f $NODE_DIR/.node-only ) && ! -f $VOIDOS_DIR/.env ) ) ]]; then
+  banner
+  printf '  %s\n\n' "${B}Removing the Void OS node${R}"
+  [[ $OS == Linux && $VOIDOS_DIR == "$NODE_DIR" ]] && fail "Run this from a downloaded copy of Void OS, not from $NODE_DIR (the node can change the files there)."
+  DIR="$VOIDOS_DIR"
+  if [[ $OS == Darwin ]]; then
+    launchctl unload "$HOME/Library/LaunchAgents/com.voidos.node.plist" 2>/dev/null || true
+    rm -f "$HOME/Library/LaunchAgents/com.voidos.node.plist"
+  else
+    [[ -x $NODE_DIR/.venv/bin/python ]] && DIR="$NODE_DIR"
+    if [[ -f /etc/systemd/system/$NODE_SERVICE-helpers.service ]]; then
+      as_root systemctl disable --now "$NODE_SERVICE-helpers" >>"$LOG" 2>&1 || true
+      as_root rm -rf "/etc/systemd/system/$NODE_SERVICE-helpers.service" /usr/local/lib/voidos-node-updater /var/lib/voidos-node-helpers /etc/voidos-node/helpers.json
+      ok "Removed the helper updater"
+    fi
+    if [[ -f /etc/systemd/system/$NODE_SERVICE-scripts.service ]]; then
+      as_root systemctl disable --now "$NODE_SERVICE-scripts.socket" "$NODE_SERVICE-scripts" >>"$LOG" 2>&1 || true
+      as_root rm -rf "/etc/systemd/system/$NODE_SERVICE-scripts.service" "/etc/systemd/system/$NODE_SERVICE-scripts.socket" /usr/local/lib/voidos-node-scripts /var/lib/voidos-node-scripts /etc/voidos-node/scripts.json
+      if id voidscript >/dev/null 2>&1; then as_root userdel voidscript >/dev/null 2>&1 || as_root deluser voidscript >/dev/null 2>&1 || true; fi
+      ok "Removed the script runner"
+    fi
+    if [[ -f /etc/systemd/system/$NODE_SERVICE-apps.service ]]; then
+      as_root systemctl disable --now "$NODE_SERVICE-apps" >>"$LOG" 2>&1 || true
+      as_root rm -rf "/etc/systemd/system/$NODE_SERVICE-apps.service" /usr/local/lib/voidos-node-apps /etc/voidos-node
+      ok "Removed the app helper ${D}(apps and their data in /var/lib/voidos-node-apps are left)${R}"
+    fi
+    if [[ -f /etc/systemd/system/$NODE_SERVICE.service ]]; then
+      as_root systemctl disable --now "$NODE_SERVICE" >>"$LOG" 2>&1 || true
+      as_root rm -f "/etc/systemd/system/$NODE_SERVICE.service"
+      as_root systemctl daemon-reload || true
+      ok "Removed the $NODE_SERVICE service"
+    fi
+  fi
+  if [[ -x $DIR/.venv/bin/python ]]; then
+    if [[ $OS == Linux && $DIR == "$NODE_DIR" ]]; then ( cd "$DIR" && as_node "$DIR/.venv/bin/python" "$DIR/voidos.py" node leave ) || true
+    else "$DIR/.venv/bin/python" "$DIR/voidos.py" node leave || true; fi
+  fi
+  if [[ -e /usr/local/bin/voidos-node ]]; then as_root rm -f /usr/local/bin/voidos-node && ok "Removed the voidos-node command"; fi
+  if [[ $OS == Linux && -d $NODE_DIR ]]; then
+    cd /
+    as_root rm -rf "$NODE_DIR" && ok "Removed $NODE_DIR"
+    if id "$NODE_USER" >/dev/null 2>&1; then as_root userdel "$NODE_USER" >/dev/null 2>&1 || as_root deluser "$NODE_USER" >/dev/null 2>&1 || true; fi
+  else
+    rm -rf "$VENV" "$TOOLS" "$VOIDOS_DIR/.node-only" && ok "Removed the Python environment"
+  fi
+  printf '\n  %s\n\n' "This device is no longer a node."
+  trap - EXIT; exit 0
+fi
 if [[ $UNINSTALL == 1 ]]; then
   banner
   printf '  %s\n\n' "${B}Uninstalling Void OS${R} ${D}(your files, .env and Void OS data are kept)${R}"
@@ -371,6 +609,7 @@ banner
 [[ $OS == Linux || $OS == Darwin ]] || fail "This installer is for Linux and macOS. On Windows, run install.cmd."
 
 # ── 1. System ─────────────────────────────────────────────────────────
+[[ $ROLE == node || ( -z $ROLE && -f $NODE_DIR/.node-only ) ]] && STEPS=5
 step "Checking this system"
 info "System    ${B}$DISTRO_NAME${R} ${D}($ARCH)${R}$([[ $IS_PI == 1 ]] && echo " ${D}— Raspberry Pi${R}")$([[ $IS_WSL == 1 ]] && echo " ${D}— WSL${R}")"
 info "Folder    $VOIDOS_DIR"
@@ -388,6 +627,59 @@ else
 fi
 if [[ $PM != brew && $PM != "" ]]; then need_root || warn "No sudo access — skipping system packages; Void OS will run with what's already installed"; fi
 [[ $IS_WSL == 1 ]] && info "WSL detected — Windows users can also install natively with install.cmd"
+
+# ── what this machine is for ──────────────────────────────────────────
+IS_SERVER=0; [[ -f "$VOIDOS_DIR/.env" || -f /etc/systemd/system/$SERVICE.service ]] && IS_SERVER=1
+IS_NODE=0;   [[ -f "$VOIDOS_DIR/.node-only" || -f $NODE_DIR/.node-only || -f /etc/systemd/system/$NODE_SERVICE.service ]] && IS_NODE=1
+[[ -z $ROLE && $IS_NODE == 1 && $IS_SERVER == 0 ]] && ROLE=node
+if [[ -z $ROLE && $IS_SERVER == 0 && $ASSUME_YES == 0 && -t 0 ]]; then
+  printf '\n  %s\n' "${B}What is this computer for?${R}"
+  printf '  %s\n' "1) A Void OS server ${D}(the usual choice)${R}"
+  printf '  %s\n' "2) A Nexus ${D}- a server that other devices join as nodes (Hive Network)${R}"
+  printf '  %s\n' "3) A node ${D}- a Pi or old laptop that only works for your Nexus${R}"
+  case "$(ask_val "Choose 1, 2 or 3" "1")" in 2) ROLE=nexus ;; 3) ROLE=node ;; *) ROLE=standalone ;; esac
+fi
+[[ $ROLE == node && $IS_SERVER == 1 ]] && fail "This computer already has a Void OS server, so it can't be a node as well. Remove the server first: bash \"scripts/install.sh\" --uninstall"
+
+if [[ $ROLE == node ]]; then
+  STEPS=5
+  [[ -f "$SETUP_DIR/requirements-node.txt" ]] || fail "This copy of Void OS is too old to be a node. Download the newest release."
+  if [[ $OS == Linux ]]; then
+    # The node runs as its own user, which can't look inside a home folder, so the program gets its own place.
+    umask 022
+    SOURCE_DIR="$VOIDOS_DIR"
+    if [[ $SOURCE_DIR != "$NODE_DIR" ]]; then
+      mkdir -p "$NODE_DIR"
+      systemctl stop "$NODE_SERVICE" >/dev/null 2>&1 || true
+      # Root's until the work is done (given back below): stopping the service doesn't end every program the node's user may have running,
+      # and none of them may add or swap anything here while it is being rebuilt.
+      chown root:root "$NODE_DIR"; chmod 755 "$NODE_DIR"
+      # the node's user could have changed what is in here, and this installer runs it as root: make those afresh. The old ones are only
+      # set aside (never run here) until the new ones work.
+      for e in .venv .tools; do
+        rm -rf "${NODE_DIR:?}/$e.old"
+        if [[ -d $NODE_DIR/$e && ! -L $NODE_DIR/$e ]]; then mv "$NODE_DIR/$e" "$NODE_DIR/$e.old"; else rm -rf "${NODE_DIR:?}/$e"; fi
+      done
+      trap 'rc=$?; if [[ $rc != 0 ]]; then node_restore || true; printf "\n  %s\n  %s\n\n" "${RD}Installation stopped (exit $rc).${R}" "${D}Full details: $LOG${R}" >&2; fi' EXIT
+      for e in voidos.py VERSION LICENSE requirements.txt PYTHON_TAG modules scripts pyarmor_runtime_000000; do
+        [[ -e $SOURCE_DIR/$e ]] || continue
+        rm -rf "${NODE_DIR:?}/$e"; cp -R "$SOURCE_DIR/$e" "$NODE_DIR/$e"
+      done
+      VOIDOS_DIR="$NODE_DIR"; SETUP_DIR="$NODE_DIR/scripts"; VENV="$NODE_DIR/.venv"; TOOLS="$NODE_DIR/.tools"
+      HELPER="$SETUP_DIR/helper.py"; LOG="/var/log/voidos-node-install.log"     # not in a folder the node can write
+      ok "Node program copied to $NODE_DIR"
+    else
+      fail "Run the installer from a downloaded copy of Void OS, not from $NODE_DIR."
+    fi
+  fi
+  rm -f "$VOIDOS_DIR/.node-only"; : >"$VOIDOS_DIR/.node-only"
+  # Asked here, so the rest runs on its own. The whole command from the Nexus can be pasted.
+  if [[ -z $OPT_JOIN && $ASSUME_YES == 0 && -t 0 ]]; then
+    printf '\n  %s\n' "On the Nexus open ${B}Nodes${R} → ${B}Add node${R} and paste the line it shows here."
+    OPT_JOIN="$(ask_val "Join code (Enter to join later)" "")"
+  fi
+  OPT_JOIN="$(printf '%s' "$OPT_JOIN" | grep -oE 'hive1-[A-Za-z0-9_-]+' | tail -n1 || true)"
+fi
 
 # ── features ──────────────────────────────────────────────────────────
 # Plain variables, not an associative array: macOS still ships bash 3.2.
@@ -409,7 +701,7 @@ for spec in "$WITH:1" "$WITHOUT:0"; do
     [[ $f == tunnel && $val == 1 ]] && TUNNEL_ENABLE=1      # asked for by name: switch it on too
   done
 done
-if [[ $ASSUME_YES == 0 && -t 0 ]]; then
+if [[ $ROLE != node && $ASSUME_YES == 0 && -t 0 ]]; then
   printf '\n  %s\n' "${B}Optional features${R} ${D}— Void OS works without any of these; you can re-run this later.${R}"
   q() { local k=$1 text=$2; if ask_yn "$text" "$(feat "$k" && echo y || echo n)"; then feat_set "$k" 1; else feat_set "$k" 0; fi; }
   q docker   "Docker — App Store & Containers?"
@@ -427,7 +719,7 @@ if [[ $ASSUME_YES == 0 && -t 0 ]]; then
 fi
 
 # All questions are asked here, up front, so the rest runs unattended.
-if [[ ! -f "$VOIDOS_DIR/.env" && $ASSUME_YES == 0 && -t 0 ]]; then
+if [[ $ROLE != node && ! -f "$VOIDOS_DIR/.env" && $ASSUME_YES == 0 && -t 0 ]]; then
   printf '\n  %s\n' "${B}Settings${R} ${D}— change any time in .env${R}"
   if [[ -z $OPT_PORT ]]; then
     while true; do
@@ -458,6 +750,7 @@ find_python() {
   [[ $PRIVATE_PY == 1 ]] && return 1
   for c in python3.13 python3.12 python3.11 python3.10 python3 python; do
     p=$(command -v "$c" 2>/dev/null) || continue
+    [[ $ROLE == node && $OS == Linux && ( $p == /home/* || $p == /root/* ) ]] && continue     # the node's user couldn't run it
     if py_fits "$p"; then echo "$p"; return 0; fi
   done
   return 1
@@ -515,6 +808,145 @@ case "$ARCH" in armv6l|armv7l|i686) NEED_BUILD=1 ;; *) NEED_BUILD=0 ;; esac
 [[ $DISTRO == alpine ]] && NEED_BUILD=1   # musl: some wheels must be compiled
 if [[ $NEED_BUILD == 1 && -n $PM && $HAVE_ROOT == 1 ]]; then
   install_feature_pkgs build "Build tools (needed on $ARCH for some packages)" || true
+fi
+
+# ── a node: packages, joining, the service — and nothing else ─────────
+if [[ $ROLE == node ]]; then
+  step "Node packages"
+  [[ -x "$VENV/bin/python" ]] || run "Creating a private Python environment (.venv)" "$PY" -m venv "$VENV" || fail "Couldn't create .venv"
+  VPY="$VENV/bin/python"
+  run "Updating pip" "$VPY" -m pip install --disable-pip-version-check -q --upgrade pip || warn "Couldn't update pip — continuing"
+  run "Installing the node's packages" "$VPY" -m pip install --disable-pip-version-check -q -r "$SETUP_DIR/requirements-node.txt" \
+    || fail "Installing Python packages failed — see $LOG"
+  # optional: without it the node does everything except make thumbnails for the Nexus
+  run "Installing the picture library" "$VPY" -m pip install --disable-pip-version-check -q "Pillow>=10.0"     || warn "Pillow couldn't be installed, so this node can't do heavy work"
+  if [[ $OS == Linux ]]; then
+    if ! id "$NODE_USER" >/dev/null 2>&1; then
+      useradd --system --user-group --home-dir "$NODE_DIR" --no-create-home --shell /usr/sbin/nologin "$NODE_USER" >>"$LOG" 2>&1 \
+        || { addgroup -S "$NODE_USER" && adduser -S -D -H -h "$NODE_DIR" -s /sbin/nologin -G "$NODE_USER" "$NODE_USER"; } >>"$LOG" 2>&1 \
+        || fail "Couldn't create the $NODE_USER user"
+    fi
+    chown -R "$NODE_USER:$(id -gn "$NODE_USER")" "$NODE_DIR"          # its own folder, so it can update itself
+    ok "Runs as its own user ${B}$NODE_USER${R}"
+    WRAPPER="$(mktemp)"
+    cat >"$WRAPPER" <<EOF
+#!/bin/sh
+# runs as the node's own user, never as root
+[ "\$(id -u)" = 0 ] || exec sudo "\$0" "\$@"      # (without sudo: become root first)
+if [ "\${1:-}" = apps ]; then          # the one thing here done as root: say which Nexus the app helper obeys
+  [ -x "$APPS_DIR/run" ] || { echo "Install Docker, then run the node installer again."; exit 1; }
+  case "\${2:-}" in
+    files) "$APPS_DIR/run" files; exit ;;
+    on)  shift 2; "$APPS_DIR/run" trust "$VOIDOS_DIR/settings/hive-node/node.json" "\$@" && systemctl enable --now $NODE_SERVICE-apps && systemctl restart $NODE_SERVICE; exit ;;
+    off) systemctl disable --now $NODE_SERVICE-apps; rm -f /etc/voidos-node/apps.json /run/voidos-node-apps.sock; systemctl restart $NODE_SERVICE; exit ;;
+    *)   echo "usage: voidos-node apps on [--key KEY] | off | files"; exit 2 ;;
+  esac
+fi
+if [ "\${1:-}" = scripts ]; then       # as root: say which Nexus the script runner obeys
+  [ -x "$SCRIPTS_DIR/run" ] || { echo "This device can't run scripts (it needs systemd and Python 3.10 or newer). Run the node installer again."; exit 1; }
+  case "\${2:-}" in
+    on)  shift 2; "$SCRIPTS_DIR/run" trust "$VOIDOS_DIR/settings/hive-node/node.json" "\$@" && systemctl enable --now $NODE_SERVICE-scripts.socket && systemctl restart $NODE_SERVICE; exit ;;
+    off) systemctl disable --now $NODE_SERVICE-scripts.socket $NODE_SERVICE-scripts; rm -f /etc/voidos-node/scripts.json; systemctl restart $NODE_SERVICE; exit ;;
+    *)   echo "usage: voidos-node scripts on [--key KEY] | off"; exit 2 ;;
+  esac
+fi
+if [ "\${1:-}" = helpers ]; then       # as root: say which Nexus may update this device's helpers
+  [ -x "$UPDATER_DIR/run" ] || { echo "This device can't update its helpers remotely (it needs systemd and a helper). Run the node installer again."; exit 1; }
+  case "\${2:-}" in
+    on)  shift 2; "$UPDATER_DIR/run" trust "$VOIDOS_DIR/settings/hive-node/node.json" "\$@" && systemctl enable $NODE_SERVICE-helpers && systemctl restart $NODE_SERVICE-helpers $NODE_SERVICE; exit ;;
+    off) systemctl disable --now $NODE_SERVICE-helpers; rm -f /etc/voidos-node/helpers.json /run/voidos-node-helpers/run.sock; systemctl restart $NODE_SERVICE; exit ;;
+    *)   echo "usage: voidos-node helpers on [--key KEY] | off"; exit 2 ;;
+  esac
+fi
+cd "$VOIDOS_DIR" || exit 1
+command -v runuser >/dev/null 2>&1 && exec runuser -u $NODE_USER -- "$VPY" voidos.py node "\$@"
+command -v sudo >/dev/null 2>&1 && exec sudo -u $NODE_USER "$VPY" voidos.py node "\$@"
+exec su -s /bin/sh $NODE_USER -c 'exec "\$0" voidos.py node "\$@"' "$VPY" "\$@"
+EOF
+    install -m 0755 "$WRAPPER" /usr/local/bin/voidos-node && ok "Installed the ${B}voidos-node${R} command"
+    rm -f "$WRAPPER"
+  fi
+  # a watchdog asks a node "are you alive?" on port 7779 (open only while one is set to)
+  if command -v ufw >/dev/null 2>&1 && as_root ufw status 2>/dev/null | grep -q "^Status: active"; then
+    if as_root ufw allow 7779/tcp >>"$LOG" 2>&1; then ok "Firewall (ufw): watchdogs can reach this node"
+    else warn "Open port 7779 (TCP) in the firewall so watchdogs can reach this node"; fi
+  elif command -v firewall-cmd >/dev/null 2>&1 && as_root firewall-cmd --state >/dev/null 2>&1; then
+    if { as_root firewall-cmd --permanent --add-port=7779/tcp && as_root firewall-cmd --reload; } >>"$LOG" 2>&1; then ok "Firewall (firewalld): watchdogs can reach this node"
+    else warn "Open port 7779 (TCP) in the firewall so watchdogs can reach this node"; fi
+  fi
+  NODE_AS=""
+  if [[ $OS == Linux ]]; then NODE_AS=as_node; cd "$VOIDOS_DIR"; fi
+  run "Checking the node program starts" $NODE_AS "$VPY" "$VOIDOS_DIR/voidos.py" node selftest || fail "The node program doesn't start — see $LOG"
+  if [[ $OS == Linux ]]; then rm -rf "${NODE_DIR:?}/.venv.old" "${NODE_DIR:?}/.tools.old"; node_apps_install; node_scripts_install; node_updater_install; fi
+
+  step "Joining the Hive"
+  JOINED=0
+  if $NODE_AS "$VPY" "$VOIDOS_DIR/voidos.py" node status >/dev/null 2>&1; then ok "Already part of a Hive"; JOINED=1
+  elif [[ -n $OPT_JOIN ]]; then
+    if $NODE_AS "$VPY" "$VOIDOS_DIR/voidos.py" node join "$OPT_JOIN"; then JOINED=1; else warn "Not joined yet — make a new code on the Nexus and join again"; fi
+  else info "Not joined yet"; fi
+
+  step "Start on boot"
+  if [[ $NO_SERVICE == 1 ]]; then info "Skipped (--no-service)"
+  elif [[ $OS == Darwin ]]; then
+    PL="$HOME/Library/LaunchAgents/com.voidos.node.plist"; mkdir -p "$(dirname "$PL")"
+    cat >"$PL" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.voidos.node</string>
+  <key>ProgramArguments</key><array><string>$VPY</string><string>$VOIDOS_DIR/voidos.py</string><string>node</string><string>run</string></array>
+  <key>WorkingDirectory</key><string>$VOIDOS_DIR</string>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+  <key>EnvironmentVariables</key><dict><key>VOIDOS_SERVICE</key><string>1</string></dict>
+</dict></plist>
+EOF
+    launchctl unload "$PL" 2>/dev/null || true
+    [[ $NO_START == 1 ]] || launchctl load "$PL" 2>>"$LOG" || warn "The node didn't start"
+    ok "Starts when you log in"
+  elif [[ $HAS_SYSTEMD == 0 ]]; then warn "systemd isn't running here — keep the node running with:  voidos-node run"
+  else
+    cat >"/etc/systemd/system/$NODE_SERVICE.service" <<EOF
+[Unit]
+Description=Void OS node (Hive Network)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$NODE_USER
+WorkingDirectory=$VOIDOS_DIR
+ExecStart="$VPY" "$VOIDOS_DIR/voidos.py" node run
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+    if systemctl enable "$NODE_SERVICE" >>"$LOG" 2>&1; then ok "Installed the ${B}$NODE_SERVICE${R} service ${D}(starts on boot)${R}"; else warn "Couldn't enable the service"; fi
+    if [[ $NO_START == 0 ]]; then
+      if systemctl restart "$NODE_SERVICE"; then ok "Node is running"; else warn "The node didn't start — see: journalctl -u $NODE_SERVICE"; fi
+    fi
+  fi
+
+  CMD="voidos-node"; [[ $OS == Darwin ]] && CMD="\"$VPY\" \"$VOIDOS_DIR/voidos.py\" node"
+  printf '\n'
+  if [[ $JOINED == 1 ]]; then printf '  %s\n' "${G}${B}${OK} This device is a node of your Hive${R}"
+  else
+    printf '  %s\n' "${P}${B}The node is installed but has not joined yet.${R}"
+    printf '  %s\n' "On the Nexus: Nodes → Add node, then here:  ${C}$CMD join <code>${R}"
+  fi
+  printf '  %s\n' "${D}Check it with  ${R}$CMD status${D}   ·   recent messages:  ${R}$CMD logs"
+  if [[ -n ${SOURCE_DIR:-} && $SOURCE_DIR != "$VOIDOS_DIR" ]]; then printf '  %s\n' "${D}Keep the copy in $SOURCE_DIR: removing the node later is  sudo bash scripts/install.sh --uninstall  there.${R}"; fi
+  if [[ ${#WARNINGS[@]} -gt 0 ]]; then for w in "${WARNINGS[@]}"; do printf '  %s %s\n' "${Y}${WARN}${R}" "$w"; done; fi
+  printf '\n'
+  trap - EXIT; exit 0
 fi
 
 # ── 3. Python packages ────────────────────────────────────────────────
@@ -642,6 +1074,26 @@ as_user test -w "$FILE_ROOT" || warn "$RUN_USER can't write to $FILE_ROOT — fi
 H env-set VOID_FILE_ROOT "$FILE_ROOT"
 ok "Files folder ${B}$FILE_ROOT${R}"
 [[ $TUNNEL_ENABLE == 1 && $created == created ]] && H env-set VOID_CLOUDFLARE_TUNNEL true && ok "Cloudflare Tunnel switched on"
+if [[ $ROLE == nexus || $ROLE == standalone ]]; then
+  H env-set VOID_ROLE "$ROLE"
+  rm -f "$VOIDOS_DIR/settings/hive/role.json"      # the choice made now wins over an earlier one on the Nodes page
+fi
+# a standby is a server that may become the Nexus: its devices must be able to reach it then
+[[ -f "$VOIDOS_DIR/settings/hive-node/standby-state.json" ]] && STANDBY=1
+if [[ $ROLE == nexus || $STANDBY == 1 ]]; then
+  HIVE_PORT="$(H env-get VOID_HIVE_PORT)"; HIVE_PORT="${HIVE_PORT:-7778}"
+  if [[ $ROLE == nexus ]]; then ok "Nexus — nodes connect to port ${B}$HIVE_PORT${R}"
+  else ok "Standby Nexus — if this server takes over, nodes connect to port ${B}$HIVE_PORT${R}"; fi
+  # UDP on the same port lets a node find the Nexus again after its address changes
+  if command -v ufw >/dev/null 2>&1 && as_root ufw status 2>/dev/null | grep -q "^Status: active"; then
+    if { as_root ufw allow "$HIVE_PORT/tcp" && as_root ufw allow "$HIVE_PORT/udp"; } >>"$LOG" 2>&1; then ok "Firewall (ufw): opened the Hive port"
+    else warn "Open port $HIVE_PORT (TCP and UDP) in the firewall"; fi
+  elif command -v firewall-cmd >/dev/null 2>&1 && as_root firewall-cmd --state >/dev/null 2>&1; then
+    if { as_root firewall-cmd --permanent --add-port="$HIVE_PORT/tcp" && as_root firewall-cmd --permanent --add-port="$HIVE_PORT/udp" \
+         && as_root firewall-cmd --reload; } >>"$LOG" 2>&1; then ok "Firewall (firewalld): opened the Hive port"
+    else warn "Open port $HIVE_PORT (TCP and UDP) in the firewall"; fi
+  fi
+fi
 # The installing user owns the app folder's runtime data (installs via sudo)
 if [[ $EUID == 0 && $RUN_USER != root ]]; then chown -R "$RUN_USER:$RUN_GROUP" "$VENV" "$VOIDOS_DIR/.env" "$LOG" 2>/dev/null || true; fi
 
@@ -749,6 +1201,7 @@ line "   ${C}${B}http://localhost:$PORT${R}"
 for ip in $IPS; do line "   ${C}http://$ip:$PORT${R}   ${D}from other devices on your network${R}"; done
 printf '\n'
 line "${B}First visit:${R} create your account — the first one becomes the Super User."
+[[ $ROLE == nexus ]] && line "${B}Add nodes:${R} sign in as the Super User and open ${B}Nodes${R} → ${B}Add node${R}."
 if [[ $F_docker == 1 && $RUN_USER != root && $OS == Linux ]] && ! id -nG "$(id -un)" | grep -qw docker; then
   line "${D}Docker in your own terminal needs a fresh login (the group was just added).${R}"
 fi

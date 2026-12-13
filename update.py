@@ -15,7 +15,7 @@ never your .env, accounts, files or any other data.
     irm https://raw.githubusercontent.com/Ishaan1313/voidos-releases/main/update.py | & "$env:USERPROFILE\\voidos\\.venv\\Scripts\\python.exe" -
 
   Another folder:  set VOIDOS_DIR first (the folder that contains voidos.py).
-  Options (after "-"):  --check  only say what is available      --yes  don't ask
+  Options (after "-"):  --check  only say what is available      --yes  don't ask      --version X  that release
 
 What it does: finds the install, downloads the newest GitHub release, checks its SHA-256 and that the
 VERSION inside matches the tag, backs up the current program files, swaps in the new ones, installs the
@@ -115,6 +115,8 @@ def verify_release_signature(sha256_hex, sig_b64):
 # What a release may replace. Everything else (your .env, data, .venv, tmp...) is never touched.
 PROGRAM_ENTRIES = {"voidos.py", "VERSION", "requirements.txt", "modules", "templates",
                    "static", "scripts", "first setup", "downloads", "LICENSE", "pyarmor_runtime_000000", "PYTHON_TAG", "app_catalog.zip"}
+# A Hive node install (the installer leaves a file named .node-only) runs only the node program, so it takes only these.
+NODE_ENTRIES = {"voidos.py", "VERSION", "requirements.txt", "modules", "scripts", "LICENSE", "pyarmor_runtime_000000", "PYTHON_TAG"}
 MAX_BYTES = 300 * 1024 * 1024
 UA = {"User-Agent": "VoidOS-update-script", "X-GitHub-Api-Version": "2022-11-28"}
 
@@ -161,12 +163,19 @@ def vtuple(v):
     return tuple(int(n) for n in re.findall(r"\d+", str(v).split("-")[0])[:4]) or (0,)
 
 
-def latest_release():
+def latest_release(want=""):
+    """The newest release, or the one with the version number `want`."""
     try:
-        with get(f"https://api.github.com/repos/{REPO}/releases/latest") as r:
-            data = json.loads(r.read(2 * 1024 * 1024).decode("utf-8"))
+        for which in ([f"tags/v{want}", f"tags/{want}"] if want else ["latest"]):
+            try:
+                with get(f"https://api.github.com/repos/{REPO}/releases/{which}") as r:
+                    data = json.loads(r.read(2 * 1024 * 1024).decode("utf-8"))
+                break
+            except urllib.error.HTTPError as e:
+                if e.code != 404 or which in ("latest", f"tags/{want}"):
+                    raise
     except urllib.error.HTTPError as e:
-        die("GitHub has no published release yet." if e.code == 404 else f"GitHub answered HTTP {e.code}.")
+        die(f"GitHub has no release {want}." if want and e.code == 404 else "GitHub has no published release yet." if e.code == 404 else f"GitHub answered HTTP {e.code}.")
     except Exception as e:
         die(f"Couldn't reach GitHub: {e}")
     tag = str(data.get("tag_name") or "")
@@ -211,8 +220,11 @@ def main():
     cur = (root / "VERSION").read_text(encoding="utf-8").strip() if (root / "VERSION").exists() else "0"
     say(f"\n  Void OS folder:  {root}")
     say(f"  Installed:       {cur}")
-    rel = latest_release()
-    say(f"  Newest release:  {rel['version']}  ({'checksummed zip' if rel['sha256'] else rel['kind'] + ' zip'})")
+    want = args[args.index("--version") + 1] if "--version" in args[:-1] else ""
+    if want and not re.fullmatch(r"\d+(\.\d+){1,3}", want):
+        die("--version takes a version number, like 1.2.0.")
+    rel = latest_release(want)
+    say(f"  {'Asked for' if want else 'Newest release'}:  {rel['version']}  ({'checksummed zip' if rel['sha256'] else rel['kind'] + ' zip'})")
     if vtuple(rel["version"]) <= vtuple(cur):
         say("\n  Already up to date. Nothing to do.\n")
         return
@@ -284,8 +296,10 @@ def main():
                 raise RuntimeError(f"The release is incomplete (no {must}). Nothing was changed.")
         # 4. packages first: if this fails nothing has been touched
         say("  Installing Python packages...")
+        node_only = (root / ".node-only").exists() and (new / "scripts" / "requirements-node.txt").is_file()
+        wanted = new / "scripts" / "requirements-node.txt" if node_only else new / "requirements.txt"
         r = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q",
-                            "-r", str(new / "requirements.txt")], capture_output=True, text=True, timeout=1800)
+                            "-r", str(wanted)], capture_output=True, text=True, timeout=1800)
         if r.returncode != 0:
             tail = " ".join((r.stderr or r.stdout or "").strip().splitlines()[-3:])[:300]
             raise RuntimeError(f"Couldn't install the new Python packages, so nothing was changed. {tail}")
@@ -294,7 +308,7 @@ def main():
         if backup.exists():
             shutil.rmtree(backup)
         backup.mkdir(parents=True)
-        for src in [p for p in new.iterdir() if p.name in PROGRAM_ENTRIES]:
+        for src in [p for p in new.iterdir() if p.name in (NODE_ENTRIES if node_only else PROGRAM_ENTRIES)]:
             live = root / src.name
             if live.exists():
                 shutil.move(str(live), str(backup / src.name))
@@ -309,8 +323,9 @@ def main():
             pass
         (root / "tmp").mkdir(exist_ok=True)
         try:
-            (root / "tmp" / ".requirements.sha256").write_text(
-                hashlib.sha256((root / "requirements.txt").read_bytes()).hexdigest(), encoding="utf-8")
+            if not node_only:                               # a node has not installed the full list
+                (root / "tmp" / ".requirements.sha256").write_text(
+                    hashlib.sha256((root / "requirements.txt").read_bytes()).hexdigest(), encoding="utf-8")
         except OSError:
             pass
     except Exception as e:

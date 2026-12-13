@@ -128,7 +128,7 @@ New features follow the same rule: enforce on the server at the moment of the ch
 4. [PC sync (Windows app)](#-pc-sync-windows-app) and [cloud storage](#-cloud-storage)
 5. [External storage](#-external-storage)
 6. [Intercom](#-intercom)
-7. [Remote access](#-remote-access)
+7. [Hive Network](#-hive-network) and [remote access](#-remote-access)
 8. [Users and permissions](#-users-and-permissions) — including [two-factor sign-in](#two-factor-sign-in)
 9. [Photos](#-photos)
 10. [Chat](#-chat)
@@ -690,6 +690,9 @@ Only while **OpenClaw** is installed from the App Store, **Settings > Assistants
   With **Ask me before it deletes or stops anything** (on by default) deleting, stopping, restarting and installing an app wait for the Super User to press **Approve** in the bell, once per call.
   Every change it makes is in the activity log and in a log of its own, and turning it on raises a notice.
 
+Each install of OpenClaw gets its own password for its web page, shown once. An install from before this had the same password as every
+other: press **Update** on it to give it a new one, here or on a node.
+
 ### Terminal
 
 A full shell in the browser, on the same port as everything else, so it works
@@ -1073,6 +1076,100 @@ device, so use *Forget* to unpair.
 
 ---
 
+## 🐝 Hive Network
+
+Old computers, Raspberry Pis and Android phones can work for your server. The server becomes the **Nexus**; the other devices are **nodes**. It is off until you switch it on, and only the Super User can see or use it. Nodes are for your home network: they are not reached from outside it.
+
+### Setting it up
+
+1. Open **Nodes** and press **Make this server a Nexus** (or install with `--role nexus`). The Nexus then listens on a second port, 7778 (`VOID_HIVE_PORT`), used by nodes only. The installer opens it in the firewall of a server installed as a Nexus; otherwise run it again with `--role nexus` (`-Role nexus` on Windows), or allow the port yourself.
+2. Press **+ Add node**. The page shows one line to paste for a Pi, Linux, Mac or Windows PC, and a QR code for a phone. The code works once, for 10 minutes. You can also type the address and short code.
+3. The Nexus shows the device with a 6-digit number. Check it matches, then say yes and tick its jobs. Jobs a device can't do are greyed out with the reason.
+
+On a node, `voidos-node status`, `logs` and `leave` say what it is doing and take it out of the Hive.
+
+### What a node can do
+
+| Job | What it does | Needs |
+| --- | --- | --- |
+| **Watchdog** | Alerts you when the Nexus or another device stops answering, by itself, and can wake sleeping computers | Its own alert channel, set under **Hive settings** |
+| **Apps** | Runs App Store apps, with a tile on your home screen | 64-bit Linux, Docker, 1 GB of memory, and `sudo voidos-node apps on` there |
+| **Scripts** | Runs your Python scripts, as a user of their own with limits; the Nexus sends missing libraries | `sudo voidos-node scripts on` there; on Windows and Mac, the script installer in `scripts/`. Running one asks for your password |
+| **Heavy work** | Photo thumbnails for big imports, office files to PDF, video conversion when the Nexus is busy | Memory, plus the tools for the job. Phones are not sent video |
+| **Storage** | Keeps encrypted copies of folders you choose | 2 GB free |
+| **Intercom** | A phone as an intercom station and camera | Armed on the phone first |
+
+**Apps on a node** can also be opened by anyone on your home network at the node's own address, without the PIN gate. Your server's backups don't include them.
+
+**Backup to nodes:** choose folders under **Backup**. Copies are encrypted with a **recovery key** that is shown once: write it down, because without it nobody can read them. Restore from the same page, or with the **Open my backup** file if the server is gone. A node you trust can instead keep a readable copy in ordinary folders.
+
+**Phones** use node mode in the Void OS app. A phone may be stopped by its own battery saving; the setup screen lists what to allow.
+
+### Keeping it safe
+
+- A node talks only to your Nexus and can't see your files or accounts. A job is one of a fixed list of actions, signed by the Nexus, and runs once.
+- Whoever controls the Nexus controls every node. Whoever holds a node, or has root on it, can read what is on it.
+- Script limits reduce accidents; they are not a sandbox. Only run scripts you understand.
+- **Access Control** can switch the Hive off, or only scripts. **Panic** stops asking nodes for anything and stops apps on them.
+- Removing a node ends its access at once. A device that is offline keeps what it already has.
+- Under **Hive settings**, **Identity** saves the Hive's keys and node list under a passphrase, so a replacement server can take over. Ordinary backups leave them out.
+
+### A copied device identity (Hive Network)
+
+A node's identity is a file on the device, so the Nexus also checks that the device calling is still the same one:
+
+- Each start of the node program is given a new pass. If two copies of one identity are used, the older pass shows up and **both are stopped**, and you are told.
+- A device that comes back on a different installation of its system (or a different processor, or with a different network card at a different address) shows **Needs your yes** and gets no work until you press **It's mine**. That is expected after reinstalling a device or restoring it from an old copy. If you changed nothing, remove it instead.
+
+### Fallbacks (Hive Network)
+
+**Nodes** → **Fallbacks** (Super User only) says what takes over when something stops. Everything there is off until you switch it on, and each takeover or move is written to the audit log and sent as a notification.
+
+#### A standby Nexus
+
+A second computer or Pi with the **full Void OS** can take over when the Nexus is gone.
+
+1. On the Nexus: **Nodes** → **+ Add node**, and copy the join code.
+2. On the other server (not a Nexus): **Nodes** → **Stand by for a Nexus**, paste the code, enter your password, and check the number on both.
+   Then run the installer on that server once more, so that its firewall lets your devices in if it ever takes over: `voidos update --standby` (Linux, macOS) or `scripts\install.cmd -Standby` (Windows).
+3. On the Nexus: **Fallbacks** → **Choose a standby**, pick how long the Nexus must be gone (2 minutes to 1 day), enter your password.
+
+The standby keeps an up-to-date copy of what running the Hive takes: its certificate and signing key, the node list, app and script records, watchdog and fallback settings. Not your files, accounts, backup recovery key or assistant.
+
+- **Know this first:** the standby holds those keys unlocked, so whoever steals it controls every node. If only the network between the two servers fails, there can be two Nexuses for a while.
+- **It takes over by itself** when the Nexus has not answered for the chosen time and its own network works (another device or the router answers). It does not when the Nexus was closed on purpose (Hive switched off).
+- **Devices follow without pairing again.** A takeover number, signed and only ever going up, tells them which Nexus is current.
+- **The old Nexus, when it returns, does not fight:** it gives no orders, sends devices on, and says what happened. **Take the Hive back** there hands the role back with what changed meanwhile. If the standby is gone for good, you can take it back without it.
+- **Limits:** jobs running at that moment are lost. Apps keep running on their devices, but their tiles move to the new Nexus. Scripts saved on the standby have no earlier versions. Backups, the assistant and the intercom do not move: set up backup on the new Nexus, or use **Restore from my Hive** with your recovery key. A device that was switched off the whole time finds the new Nexus on the same network. Just after a takeover, the Nexus trusts each device's first call again. Both servers should be on the same network, with the Hive port (7778, TCP and UDP) open on the standby (step 2 above).
+- **Switching it off** tells the standby to delete its copy. A standby that is offline keeps it until it next reaches the Nexus. Removing a device does not change the Hive's keys, so if a standby is lost or stolen, make new ones: **Fallbacks** → **Make new keys** (your password). The Nexus gets a new certificate and signing key, and every device stays on the list, blocked, until it has left the Hive and joined again; until then it still obeys whoever has the old keys. On Linux devices switch apps and scripts on again, and make a new identity export.
+
+#### Other fallbacks
+
+| What | When it acts | Good to know |
+| --- | --- | --- |
+| **Scripts** (per script) | The chosen device is offline when you press Run: the backup runs it | With **Safe to run twice** ticked, it also starts again if the device is lost mid-run (once). You still type your password to run it |
+| **Watchdog duty** | A watchdog device is gone for the chosen time | Another device watches until it returns; it gets a copy of your alert passwords |
+| **Apps** (per app) | The app's device is gone for the chosen time | A separate spare is set up elsewhere and **starts with empty data**, with new passwords (**Spare's passwords**). It is stopped when the first device returns, and keeps what was added to it |
+| **Wake-up** | A device stops answering | Up to three wake-ups; only for computers set up for Wake-on-LAN |
+| **Backup copies** | A storage device is away 1 to 5 days | Its copies are made on the others without waiting the usual week |
+
+Heavy work already returns to the Nexus when no device can take it. Cameras, intercom and the assistant stay on their own device.
+
+### An assistant on its own device (Hive Network)
+
+A Pi or computer in your Hive can be given to an assistant instead: the **Nodes** page, **Assistant**, **Set up the assistant** (Super User only, with your password). Void OS installs
+a fixed, tested version of OpenClaw there, connects it, and you write to it on that page. It runs from your own API key (Anthropic, OpenAI or Google); they charge for it and see what it reads.
+
+- **The device:** 64-bit Linux with at least 1 GB of memory and about 4 GB free, apps switched on (Docker), only the Apps and Watchdog jobs and no other apps. One per Hive. Phones can't yet.
+- **What it can do:** what you tick there, in one folder, as above, plus **See the Hive** (which devices are online, their readings and recent alerts). It can never run scripts, change jobs,
+  add or remove nodes, or press Panic, and it never gets full control.
+- **How it connects:** your messages to it and its requests to the Nexus both travel over the device's encrypted Hive connection, and OpenClaw itself listens on that device only,
+  not on your network. Only the chosen node is heard, and only for the assistant addresses.
+- **Stopping it:** **Stop** or **Remove** on the card. **Panic** and switching **Assistants** off in Access Control refuse its requests at once and stop it.
+- **Be careful:** an assistant can be tricked by text it reads into doing what that text says, within what you allowed.
+
+---
+
 ## 🌍 Remote access
 
 ### Cloudflare Quick Tunnel
@@ -1082,10 +1179,11 @@ open ports. Install `cloudflared` (the installers offer it), set
 `VOID_CLOUDFLARE_TUNNEL=true`, and restart. The dashboard, API, terminal, WebDAV
 and intercom share one port, so one tunnel covers everything.
 
-**Settings → Remote access** (Admins) shows the tunnel's live status:
+**Settings → Remote access** (Admins) shows the tunnel's live status. The dashboard's own temporary address is shown
+to the **Super User only**; an Admin sees whether the tunnel is up, and the app tunnels:
 - *Not enabled* / *cloudflared not found* — with what to do about it;
 - *Starting…*, *Reconnecting…* or *Retrying…* while it works;
-- the public address once connected, with a copy button. The panel keeps
+- the public address once connected (Super User), with a copy button. The panel keeps
   watching, because the address **changes whenever the tunnel restarts**; it
   never leaves a dead address on screen.
 - A line under it says whether **the public link actually answers** (Void OS asks

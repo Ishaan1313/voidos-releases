@@ -12,6 +12,9 @@
    .\install.ps1 -Yes                      accept all defaults
    .\install.ps1 -Help                     every option
 
+ It can set the PC up as a normal server (Standalone), as the Nexus of a
+ Hive Network, or as a node that only works for a Nexus (-Role node).
+
  Run from the web it first downloads the newest release (the main branch when
  there is none yet) into %USERPROFILE%\voidos ($env:VOIDOS_DIR picks another
  folder; $env:VOIDOS_YES = '1' skips the questions).
@@ -25,6 +28,9 @@
 [CmdletBinding()]
 param(
   [switch]$Yes,
+  [ValidateSet('', 'standalone', 'nexus', 'node')][string]$Role = '',
+  [string]$Join = '',
+  [switch]$Standby,
   [int]$Port = 0,
   [string]$FileRoot = '',
   [string]$With = '',
@@ -36,6 +42,7 @@ param(
   # internal: the elevated half (firewall, Defender, Developer Mode, NFS)
   [switch]$AdminTasks,
   [string]$AdminList = '',
+  [int]$HivePort = 7778,
   # internal: set when this run is the elevated re-launch of the installer
   [switch]$Elevated,
   [string]$OriginalUser = ''
@@ -121,6 +128,11 @@ Void OS installer for Windows
   .\install.ps1 [options]       (or double-click install.cmd)
 
   -Yes                 Don't ask questions; use defaults (or the options below)
+  -Role ROLE           standalone (default), nexus (other devices can join it) or
+                       node (only works for a Nexus; installs just the node program)
+  -Join CODE           With -Role node: the join code from the Nexus's Nodes page
+  -Standby             This server stands by for a Nexus: open the Hive port,
+                       so devices can reach it when it takes over
   -Port N              Web port (default 7777)
   -FileRoot DIR        Folder shown in the Files tab (default %USERPROFILE%\voidos-files)
   -With LIST           Also install/configure these features (comma-separated)
@@ -329,7 +341,25 @@ if ($AdminTasks) {
             -LocalPort $Port -Action Allow -Profile Private,Domain | Out-Null
           Ok "Firewall: devices on private networks can reach port $Port"
         }
+        'firewall-hive' {
+          $rule = "$AppName Hive"
+          Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+          foreach ($proto in @('TCP', 'UDP')) {      # UDP lets a node find the Nexus again after its address changes
+            New-NetFirewallRule -DisplayName $rule -Description 'Void OS Nexus: nodes connect here' -Direction Inbound -Protocol $proto `
+              -LocalPort $HivePort -Action Allow -Profile Private,Domain | Out-Null
+          }
+          Ok "Firewall: nodes on private networks can reach port $HivePort"
+        }
+        'firewall-node' {
+          $rule = "$AppName Node"
+          Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+          New-NetFirewallRule -DisplayName $rule -Description 'Void OS node: watchdogs ask whether it is alive' -Direction Inbound -Protocol TCP `
+            -LocalPort 7779 -Action Allow -Profile Private,Domain | Out-Null
+          Ok 'Firewall: watchdogs on private networks can reach this node'
+        }
         'firewall-remove' {
+          Get-NetFirewallRule -DisplayName "$AppName Node" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+          Get-NetFirewallRule -DisplayName "$AppName Hive" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
           Get-NetFirewallRule -DisplayName $AppName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
           Ok 'Removed the firewall rule'
         }
@@ -363,6 +393,7 @@ $StartupDir  = [Environment]::GetFolderPath('Startup')
 $StartMenu   = Join-Path ([Environment]::GetFolderPath('Programs')) $AppName
 $DesktopUrl  = Join-Path ([Environment]::GetFolderPath('Desktop')) "$AppName.url"
 $StartupLnk  = Join-Path $StartupDir "$AppName.lnk"
+$NodeLnk     = Join-Path $StartupDir "$AppName node.lnk"
 
 $ScriptsDir = Join-Path $Root 'scripts'
 function Test-FolderOnlyOurs([string]$Dir) {
@@ -377,6 +408,14 @@ function Test-FolderOnlyOurs([string]$Dir) {
     }
     return $true
   } catch { return $false }
+}
+
+function Test-NodeFolderOnlyOurs {
+  # Checked before anything from the folder is run (by this elevated window) and before the node's key is written there.
+  foreach ($d in @($Root, $ScriptsDir, $Venv, (Join-Path $Root 'modules'))) {
+    if ((Test-Path -LiteralPath $d) -and -not (Test-FolderOnlyOurs $d)) { return $false }
+  }
+  return $true
 }
 
 function Set-VoidosOnPath([bool]$On, [string]$SubKey = 'Environment', [string]$Dir = $ScriptsDir, [bool]$Announce = $true) {
@@ -404,6 +443,26 @@ function Stop-RunningVoidOS {
 }
 
 # ── uninstall ──────────────────────────────────────────────────────────
+if ($Uninstall -and (Test-Path (Join-Path $Root '.node-only'))) {      # a node: touches only what the node added
+  Out-Line "  ${cBold}Removing the Void OS node$cReset" 'White'
+  Write-Host ''
+  $n = Stop-RunningVoidOS; if ($n) { Ok 'Stopped the node' }
+  if (-not (Test-NodeFolderOnlyOurs)) { Warn "Other users of this PC can change files in $Root, so nothing in it is run. Remove this node on the Nexus (Nodes page)." }
+  elseif (Test-Path $VPy) { & $VPy (Join-Path $Root 'voidos.py') node leave }
+  if (Test-Path $NodeLnk) {
+    $target = (New-Object -ComObject WScript.Shell).CreateShortcut($NodeLnk).TargetPath
+    if ($target.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $NodeLnk -Force; Ok 'Removed the node from sign-in' }
+  }
+  if (Get-NetFirewallRule -DisplayName "$AppName Node" -ErrorAction SilentlyContinue) {
+    try { Start-Process powershell -Verb RunAs -Wait -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File ' + (Quote-Arg $MyInvocation.MyCommand.Path) + ' -AdminTasks -AdminList firewall-remove') }
+    catch { Warn 'Firewall rule left in place (administrator prompt declined)' }
+  }
+  if (Test-Path $Venv) { Remove-Item -LiteralPath $Venv -Recurse -Force; Ok 'Removed the Python environment (.venv)' }
+  Remove-Item -LiteralPath (Join-Path $Root '.node-only') -Force
+  Write-Host ''
+  Info "This PC is no longer a node. To remove it completely, delete: $Root"
+  Pause-IfDoubleClicked; exit 0
+}
 if ($Uninstall) {
   Out-Line "  ${cBold}Uninstalling Void OS$cReset ${cDim}(your files, .env and Void OS data are kept)$cReset" 'White'
   Write-Host ''
@@ -411,7 +470,7 @@ if ($Uninstall) {
   foreach ($f in @($StartupLnk, $DesktopUrl)) { if (Test-Path $f) { Remove-Item -LiteralPath $f -Force; Ok "Removed $(Split-Path $f -Leaf)" } }
   if (Test-Path $StartMenu) { Remove-Item -LiteralPath $StartMenu -Recurse -Force; Ok 'Removed Start menu entries' }
   Set-VoidosOnPath $false; Ok 'Removed the voidos command from your PATH'
-  if (Get-NetFirewallRule -DisplayName $AppName -ErrorAction SilentlyContinue) {
+  if (Get-NetFirewallRule -DisplayName $AppName, "$AppName Hive" -ErrorAction SilentlyContinue) {
     try { Start-Process powershell -Verb RunAs -Wait -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File ' + (Quote-Arg $MyInvocation.MyCommand.Path) + ' -AdminTasks -AdminList firewall-remove') }
     catch { Warn 'Firewall rule left in place (administrator prompt declined)' }
   }
@@ -422,6 +481,7 @@ if ($Uninstall) {
 }
 
 # ── 1. System ──────────────────────────────────────────────────────────
+if ($Role -eq 'node' -or $Join -or (-not $Role -and (Test-Path (Join-Path $Root '.node-only')))) { $StepsTotal = 5 }
 Step 'Checking this system'
 $os = Get-CimInstance Win32_OperatingSystem
 $arch = $env:PROCESSOR_ARCHITECTURE; if ($env:PROCESSOR_ARCHITEW6432) { $arch = $env:PROCESSOR_ARCHITEW6432 }
@@ -442,6 +502,35 @@ catch { Warn "Couldn't reach pypi.org — downloads may fail (check the connecti
 $HasWinget = Has-Command 'winget'
 if ($HasWinget) { Info 'Packages  winget' } else { Warn 'winget not found — optional tools will need installing by hand (get "App Installer" from the Microsoft Store)' }
 
+# ── what this PC is for ────────────────────────────────────────────────
+$NodeMarker = Join-Path $Root '.node-only'
+$IsServer = Test-Path (Join-Path $Root '.env')
+if (-not $Role -and $Join) { $Role = 'node' }
+if (-not $Role -and (Test-Path $NodeMarker) -and -not $IsServer) { $Role = 'node' }
+if (-not $Role -and -not $IsServer -and -not $Yes) {
+  Write-Host ''
+  Out-Line "  ${cBold}What is this computer for?$cReset" 'White'
+  Out-Line "  1) A Void OS server ${cDim}(the usual choice)$cReset"
+  Out-Line "  2) A Nexus ${cDim}- a server that other devices join as nodes (Hive Network)$cReset"
+  Out-Line "  3) A node ${cDim}- an old PC that only works for your Nexus$cReset"
+  $Role = switch (Ask-Value 'Choose 1, 2 or 3' '1') { '2' { 'nexus' } '3' { 'node' } default { 'standalone' } }
+}
+
+if ($Role -eq 'node') {
+  if ($IsServer) { Fail "This PC already has a Void OS server in this folder, so it can't be a node as well. Remove the server first: scripts\install.cmd -Uninstall" }
+  if (-not (Test-Path (Join-Path $SetupDir 'requirements-node.txt'))) { Fail 'This copy of Void OS is too old to be a node. Download the newest release.' }
+  $StepsTotal = 5
+  # Asked here, so the rest runs on its own. The whole command from the Nexus can be pasted.
+  if (-not $Join -and -not $Yes) {
+    Write-Host ''
+    Out-Line "  On the Nexus open ${cBold}Nodes$cReset > ${cBold}Add node$cReset and paste the line it shows here."
+    $Join = Ask-Value 'Join code (Enter to join later)' ''
+  }
+  $found = [regex]::Matches($Join, 'hive1-[A-Za-z0-9_-]+')
+  $Join = if ($found.Count) { $found[$found.Count - 1].Value } else { '' }
+  New-Item -ItemType File -Path $NodeMarker -Force | Out-Null
+}
+
 # ── features ───────────────────────────────────────────────────────────
 $FeatureNames = @('tunnel','sync','docker','office','defender','firewall','devmode','nfs')
 $Feat = @{
@@ -456,7 +545,7 @@ foreach ($pair in @(@($With, $true), @($Without, $false))) {
     $Feat[$f] = $pair[1]
   }
 }
-if (-not $Yes) {
+if ($Role -ne 'node' -and -not $Yes) {
   Write-Host ''
   Out-Line "  ${cBold}Optional features$cReset ${cDim}— Void OS works without any of these; you can re-run this later.$cReset" 'White'
   $Feat.tunnel   = Ask-YesNo 'Cloudflare Tunnel — reach Void OS from anywhere?' $Feat.tunnel
@@ -470,7 +559,7 @@ if (-not $Yes) {
 }
 
 # All questions are asked here, up front, so the rest runs unattended.
-if (-not (Test-Path (Join-Path $Root '.env')) -and -not $Yes) {
+if ($Role -ne 'node' -and -not (Test-Path (Join-Path $Root '.env')) -and -not $Yes) {
   Write-Host ''
   Out-Line "  ${cBold}Settings$cReset ${cDim}— change any time in .env$cReset" 'White'
   if ($Port -le 0) {
@@ -534,6 +623,78 @@ if (-not $Py) {
 }
 $PyVer = Invoke-Native $Py @('-c', "import sys;print('%d.%d.%d'%sys.version_info[:3])")
 Ok "Python $PyVer ${cDim}($Py)$cReset"
+
+# ── a node: packages, joining, start on sign-in — and nothing else ─────
+if ($Role -eq 'node') {
+  Step 'Node packages'
+  $null = Stop-RunningVoidOS
+  if (-not (Test-NodeFolderOnlyOurs)) {
+    if (Test-Path $NodeLnk) { Remove-Item -LiteralPath $NodeLnk -Force }
+    Fail "Other users of this PC can change files in $Root. Move this folder inside your own user folder and run the installer again."
+  }
+  if (-not (Test-Path $VPy)) {
+    if ((Invoke-Step 'Creating a private Python environment (.venv)' $Py @('-m','venv',$Venv)) -ne 0) { Fail "Couldn't create .venv" }
+  }
+  if ((Invoke-Step 'Updating pip' $VPy @('-m','pip','install','--disable-pip-version-check','-q','--upgrade','pip')) -ne 0) { Warn "Couldn't update pip — continuing" }
+  if ((Invoke-Step "Installing the node's packages" $VPy @('-m','pip','install','--disable-pip-version-check','-q','-r',(Join-Path $SetupDir 'requirements-node.txt'))) -ne 0) {
+    Fail "Installing Python packages failed — see $Log"
+  }
+  # optional: without it the node does everything except make thumbnails for the Nexus
+  if ((Invoke-Step 'Installing the picture library' $VPy @('-m','pip','install','--disable-pip-version-check','-q','Pillow>=10.0')) -ne 0) {
+    Warn "Pillow couldn't be installed, so this node can't do heavy work"
+  }
+  $Main = Join-Path $Root 'voidos.py'
+  if ((Invoke-Step 'Checking the node program starts' $VPy @($Main,'node','selftest')) -ne 0) { Fail "The node program doesn't start — see $Log" }
+
+  Step 'Joining the Hive'
+  $Joined = $false
+  $KeyDir = Join-Path $Root 'settings\hive-node'          # the node's key: not for other people who use this PC
+  $null = New-Item -ItemType Directory -Force $KeyDir
+  $null = Invoke-Native 'icacls.exe' @($KeyDir, '/inheritance:d', '/T', '/Q')
+  $null = Invoke-Native 'icacls.exe' @($KeyDir, '/remove:g', '*S-1-1-0', '*S-1-5-11', '*S-1-5-4', '*S-1-5-32-545', '/T', '/Q')
+  $null = Invoke-Native $VPy @($Main,'node','status')
+  if ($LASTEXITCODE -eq 0) { Ok 'Already part of a Hive'; $Joined = $true }
+  elseif ($Join) {
+    & $VPy $Main node join $Join
+    if ($LASTEXITCODE -eq 0) { $Joined = $true } else { Warn 'Not joined yet — make a new code on the Nexus and join again' }
+  } else { Info 'Not joined yet' }
+
+  if (-not (Get-NetFirewallRule -DisplayName "$AppName Node" -ErrorAction SilentlyContinue)) {
+    Info 'Asking Windows for administrator rights so a watchdog can check on this PC'
+    try {
+      if (Test-Admin) { & powershell -NoProfile -ExecutionPolicy Bypass -File $MyInvocation.MyCommand.Path -AdminTasks -AdminList firewall-node }
+      else { Start-Process powershell -Verb RunAs -Wait -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File ' + (Quote-Arg $MyInvocation.MyCommand.Path) + ' -AdminTasks -AdminList firewall-node') }
+    } catch { Warn 'Firewall not changed (the prompt was declined): a watchdog may not be able to check on this PC' }
+  }
+
+  Step 'Start on sign-in'
+  $Pyw = Join-Path $Venv 'Scripts\pythonw.exe'          # no window
+  $NodeArgs = (Quote-Arg $Main) + ' node keep'
+  if ($NoAutostart) { Info 'Skipped' }
+  else {
+    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($NodeLnk)
+    $s.TargetPath = $Pyw; $s.Arguments = $NodeArgs; $s.WorkingDirectory = $Root; $s.Description = 'Void OS node (Hive Network)'
+    $s.Save()
+    Ok 'Starts automatically when you sign in to Windows'
+  }
+  if (-not $NoStart) {
+    # through Explorer, so the node runs with your normal rights and not the installer's administrator rights
+    if (-not $NoAutostart) { Start-Process explorer.exe (Quote-Arg $NodeLnk); Ok 'Node is running' }
+    else { Info "Start it with:  `"$VPy`" `"$Main`" node run" }
+  }
+
+  Write-Host ''
+  if ($Joined) { Out-Line "  $cGreen$cBold$($Glyph.ok) This PC is a node of your Hive$cReset" 'Green' }
+  else {
+    Out-Line "  $cPurple${cBold}The node is installed but has not joined yet.$cReset" 'Magenta'
+    Out-Line "  On the Nexus: Nodes > Add node, then here:  `"$VPy`" `"$Main`" node join <code>"
+  }
+  Out-Line "  ${cDim}Check it with $cReset`"$VPy`" `"$Main`" node status" 'Gray'
+  Out-Line "  ${cDim}Remove it with $cReset scripts\install.cmd -Uninstall" 'Gray'
+  foreach ($w in $script:Warnings) { Out-Line "  $cYellow!$cReset $w" 'Yellow' }
+  Write-Host ''
+  Pause-IfDoubleClicked; exit 0
+}
 
 # ── 3. Python packages ─────────────────────────────────────────────────
 Step 'Void OS packages'
@@ -612,14 +773,29 @@ Ok "Files folder $cBold$TheRoot$cReset"
 if ($Feat.tunnel -and $created -eq 'created') { $null = H @('env-set','VOID_CLOUDFLARE_TUNNEL','true'); Ok 'Cloudflare Tunnel switched on' }
 New-Item -ItemType Directory -Force -Path $TmpDir | Out-Null
 
+$TheHivePort = 7778
+if ($Role -eq 'nexus' -or $Role -eq 'standalone') {
+  $null = H @('env-set','VOID_ROLE',$Role)
+  $roleFile = Join-Path $Root 'settings\hive\role.json'      # the choice made now wins over an earlier one on the Nodes page
+  if (Test-Path $roleFile) { Remove-Item -LiteralPath $roleFile -Force }
+}
+# a standby is a server that may become the Nexus: its devices must be able to reach it then
+$StandsBy = $Standby -or (Test-Path (Join-Path $Root 'settings\hive-node\standby-state.json'))
+if ($Role -eq 'nexus' -or $StandsBy) {
+  $hp = H @('env-get','VOID_HIVE_PORT'); if ($hp -match '^\d+$') { $TheHivePort = [int]$hp }
+  if ($Role -eq 'nexus') { Ok "Nexus — nodes connect to port $cBold$TheHivePort$cReset" }
+  else { Ok "Standby Nexus — if this server takes over, nodes connect to port $cBold$TheHivePort$cReset" }
+}
+
 # Administrator-only tweaks: one UAC prompt for all of them
 $admin = @()
 foreach ($k in @('defender','firewall','devmode','nfs')) { if ($Feat[$k]) { $admin += $k } }
+if (($Role -eq 'nexus' -or $StandsBy) -and $Feat.firewall) { $admin += 'firewall-hive' }
 if ($admin.Count) {
   Info "Asking Windows for administrator rights for: $($admin -join ', ')"
   try {
-    $argLine = '-NoProfile -ExecutionPolicy Bypass -File ' + (Quote-Arg $MyInvocation.MyCommand.Path) + " -AdminTasks -Port $ThePort -AdminList " + ($admin -join ',')
-    if (Test-Admin) { & powershell -NoProfile -ExecutionPolicy Bypass -File $MyInvocation.MyCommand.Path -AdminTasks -Port $ThePort -AdminList ($admin -join ',') }
+    $argLine = '-NoProfile -ExecutionPolicy Bypass -File ' + (Quote-Arg $MyInvocation.MyCommand.Path) + " -AdminTasks -Port $ThePort -HivePort $TheHivePort -AdminList " + ($admin -join ',')
+    if (Test-Admin) { & powershell -NoProfile -ExecutionPolicy Bypass -File $MyInvocation.MyCommand.Path -AdminTasks -Port $ThePort -HivePort $TheHivePort -AdminList ($admin -join ',') }
     else { Start-Process powershell -Verb RunAs -Wait -ArgumentList $argLine }
     Ok 'Administrator steps finished'
   } catch { Warn "Administrator steps skipped (the prompt was declined): $($admin -join ', ')" }
@@ -684,6 +860,7 @@ Out-Line "     $cCyan$cBold$Url$cReset" 'Cyan'
 foreach ($ip in $ips) { Out-Line "     ${cCyan}http://${ip}:$ThePort$cReset   ${cDim}from other devices on your network$cReset" 'Cyan' }
 Write-Host ''
 Out-Line "  ${cBold}First visit:$cReset create your account — the first one becomes the Super User." 'White'
+if ($Role -eq 'nexus') { Out-Line "  ${cBold}Add nodes:$cReset sign in as the Super User and open ${cBold}Nodes$cReset > ${cBold}Add node$cReset." 'White' }
 Write-Host ''
 Out-Line "  ${cDim}Start    $cReset Start menu > Void OS > Start Void OS" 'Gray'
 Out-Line "  ${cDim}Settings $cReset$Root\.env ${cDim}(see .env.example for every option)$cReset" 'Gray'

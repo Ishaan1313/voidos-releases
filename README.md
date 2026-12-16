@@ -2156,3 +2156,7 @@ command-line management tool (the Terminal and SSH cover that).
 ## License
 
 Copyright (c) 2026, Ishaan Patil | corruptedarc. All rights reserved. You may view, run, download and use Void OS as-is for personal, educational or non-commercial purposes; you may not modify it or distribute modified versions, and every copy must keep the copyright and permission notice. The full terms are in [`LICENSE`](./LICENSE).
+
+## Credits
+
+- Emoji pictures in Chat: Twemoji, copyright Twitter, Inc and other contributors, CC-BY 4.0 (https://github.com/jdecked/twemoji). Licence text is in `static/chat/emoji/LICENSE.txt`.

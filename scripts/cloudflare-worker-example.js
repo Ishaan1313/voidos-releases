@@ -111,7 +111,9 @@ export default {
     // An answer in JSON is Void OS's own (an error it reports with its reason, such as "Couldn't download that theme"), so it is passed on as it is: replacing it
     // with the offline page hid the reason and showed every failed request as "Request failed (503)". Cloudflare's tunnel errors are never JSON.
     const own = (response.headers.get("Content-Type") || "").toLowerCase().includes("application/json");
-    if (SERVER_DOWN.includes(response.status) && !own) {
+    // Void OS in maintenance on purpose (its own page, or its "try again later" answer) is passed on as it is: the server is not down.
+    const maintenance = !!response.headers.get("X-Void-Maintenance");
+    if (SERVER_DOWN.includes(response.status) && !own && !maintenance) {
       // 502 from the tunnel = cloudflared is running (so Void OS is) but the app behind it didn't answer
       return down(env, key, "Void OS isn't reachable right now — it may be restarting.", 503, response.status === 502 ? "origin" : "tunnel");
     }
@@ -438,11 +440,11 @@ h1 { font-size: clamp(22px, 4.4vw, 30px); font-weight: 650; letter-spacing: -.02
   function init() {
     measure();
     var n = Math.round(Math.min(170, Math.max(70, W * H / 9000)));
-    stars = []; for (var i = 0; i < n; i++) stars.push(spawn({}, true));
+    
     // distant stars that stay put in the sky: the hole's gravity bends the light from the ones near it
     var m = Math.round(Math.min(320, Math.max(120, W * H / 4500)));
     far = []; for (var j = 0; j < m; j++) { var fx = Math.random() * W, fy = Math.random() * H;
-      far.push({ a: Math.atan2(fy - hy, fx - hx), r: Math.hypot(fx - hx, fy - hy), s: 0.5 + Math.random() * 1.3, p: Math.random() * 6.28, h: Math.random() < .25 ? 1 : 0, o: 0, v: 0 }); }
+      far.push({ a: Math.atan2(fy - hy, fx - hx), r: Math.hypot(fx - hx, fy - hy), s: 0.7 + Math.random() * 1.4, p: Math.random() * 6.28, h: Math.random() < .25 ? 1 : 0, o: 0, v: 0 }); }
   }
   // Gravitational lensing, in miniature: a star's light bends around the hole, so near it a star seems pushed outward
   // (a clear ring forms just outside the hole) and smeared sideways into a short arc; far away nothing changes.
@@ -483,13 +485,11 @@ h1 { font-size: clamp(22px, 4.4vw, 30px); font-weight: 650; letter-spacing: -.02
       if (dt && !reduce) s.a += dt * 0.00003 * (1 + 3 * Math.pow(hr * 6 / Math.max(s.r, hr * 1.2), 2));
       var x = hx + Math.cos(s.a) * rr + px * s.s * 3, y = hy + Math.sin(s.a) * rr + py * s.s * 3;
       if (x < -30 || x > W + 30 || y < -30 || y > H + 30) continue;
-      var tw = reduce ? .6 : 0.55 + 0.35 * Math.sin(time * 0.0011 + s.p);        // a slow twinkle
+      var tw = reduce ? .85 : 0.78 + 0.22 * Math.sin(time * 0.0011 + s.p);        // a slow twinkle
       var L = lens(x, y), len = s.s, lw = s.s;
-      if (L) { if (L.hide) continue; x = L.x; y = L.y; len = s.s * L.stretch * 1.4; tw = Math.min(1, tw + L.f * .4); }
+      if (L) { if (L.hide) continue; x = L.x; y = L.y; tw = Math.min(1, tw + L.f * .4); }
       cx.globalAlpha = tw; cx.strokeStyle = s.h ? accent : '#f3f1fb'; cx.lineWidth = lw; cx.lineCap = 'round';
-      if (L && len > lw * 1.6) {                                                    // smeared along the ring around the hole
-        cx.beginPath(); cx.moveTo(x - L.nx * len, y - L.ny * len); cx.lineTo(x + L.nx * len, y + L.ny * len); cx.stroke();
-      } else { cx.beginPath(); cx.moveTo(x, y); cx.lineTo(x + .01, y); cx.stroke(); }
+      cx.beginPath(); cx.moveTo(x, y); cx.lineTo(x + .01, y); cx.stroke();
     }
   }
   var cs = getComputedStyle(document.documentElement);
@@ -498,26 +498,7 @@ h1 { font-size: clamp(22px, 4.4vw, 30px); font-weight: 650; letter-spacing: -.02
     var fdt = lastF ? Math.min(.05, ((time || 0) - lastF) / 1000) : .016; lastF = time || 0;
     shockStep(time || 0);
     drawFar(time || 0);
-    var accent = cs.getPropertyValue('--ps').trim() || '#9b85ff';
     px += (tx - px) * 0.04; py += (ty - py) * 0.04;
-    for (var i = 0; i < stars.length; i++) {
-      var s = stars[i];
-      s.pa = s.a; s.pr = s.r; var po = s.o;
-      // closer = faster (like orbiting matter), and everything slowly falls in
-      var sp = 0.0016 * s.k * (1 + 260 / (s.r + 40));
-      s.a += sp;
-      s.r -= (0.05 + 6 / (s.r + 20)) * s.k;
-      if (s.r < hr) { spawn(s, false); continue; }
-      springStep(s, fdt);
-      var rE = Math.max(hr * 1.05, s.r + s.o), pE = Math.max(hr * 1.05, s.pr + po);
-      var x = hx + Math.cos(s.a) * rE + px * (s.s * 6), y = hy + Math.sin(s.a) * rE * 0.62 + py * (s.s * 6);   // seen at a slant, like the disc
-      var x0 = hx + Math.cos(s.pa) * pE + px * (s.s * 6), y0 = hy + Math.sin(s.pa) * pE * 0.62 + py * (s.s * 6);
-      var near = Math.max(0, 1 - (s.r - hr) / (hr * 7));                       // fades into the hole
-      var alpha = (0.25 + 0.55 * Math.min(1, s.r / (hr * 4))) * (1 - near * 0.35);
-      cx.strokeStyle = s.hue ? accent : '#f3f1fb';
-      cx.globalAlpha = alpha; cx.lineWidth = s.s * (1 - near * 0.5); cx.lineCap = 'round';
-      cx.beginPath(); cx.moveTo(x0, y0); cx.lineTo(x + 0.01, y); cx.stroke();
-    }
     cx.globalAlpha = 1;
     raf = requestAnimationFrame(frame);
   }

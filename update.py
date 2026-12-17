@@ -121,12 +121,98 @@ MAX_BYTES = 300 * 1024 * 1024
 UA = {"User-Agent": "VoidOS-update-script", "X-GitHub-Api-Version": "2022-11-28"}
 
 
+# The look of the installer (this file runs on its own, so a copy of modules/termstyle.py is kept here): the purple palette, its marks,
+# its spinner and its banner. Plain text when the output is not a terminal, NO_COLOR is set, or the terminal is not UTF-8.
+_TTY = sys.stdout.isatty() and not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb"
+_enc = (getattr(sys.stdout, "encoding", "") or "").lower()
+_UTF8 = "utf" in _enc
+_OK, _NO, _WARN, _DOT = ("\u2713", "\u2717", "!", "\u2022") if _UTF8 else ("ok", "x", "!", "*")
+
+
+def _fg(n, t):
+    return f"\033[38;5;{n}m{t}\033[0m" if _TTY else str(t)
+
+
+def _bold(t):
+    return f"\033[1m{t}\033[0m" if _TTY else str(t)
+
+
+def _dim(t):
+    return f"\033[2m{t}\033[0m" if _TTY else str(t)
+
+
 def say(msg=""):
     print(msg, flush=True)
 
 
+def banner(subtitle):
+    say()
+    if _UTF8:
+        art = ("\u2588\u2588\u2557   \u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2557\u2588\u2588\u2588\u2588\u2588\u2588\u2557      \u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557",
+               "\u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2554\u2550\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2551\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557    \u2588\u2588\u2554\u2550\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2550\u2550\u255d",
+               "\u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2551\u2588\u2588\u2551  \u2588\u2588\u2551    \u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557",
+               "\u255a\u2588\u2588\u2557 \u2588\u2588\u2554\u255d\u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2551\u2588\u2588\u2551  \u2588\u2588\u2551    \u2588\u2588\u2551   \u2588\u2588\u2551\u255a\u2550\u2550\u2550\u2550\u2588\u2588\u2551",
+               " \u255a\u2588\u2588\u2588\u2588\u2554\u255d \u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2551\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d    \u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551",
+               "  \u255a\u2550\u2550\u2550\u255d   \u255a\u2550\u2550\u2550\u2550\u2550\u255d \u255a\u2550\u255d\u255a\u2550\u2550\u2550\u2550\u2550\u255d      \u255a\u2550\u2550\u2550\u2550\u2550\u255d \u255a\u2550\u2550\u2550\u2550\u2550\u2550\u255d")
+        for i, line in enumerate(art):
+            say("  " + _fg((93, 99, 105, 141, 147, 183)[i], line))
+    else:
+        say("  " + _fg(141, _bold("V O I D   O S")))
+    say("  " + _dim(f"Self-hosted home server  {_DOT}  {subtitle}"))
+    say()
+
+
+def ok(msg):
+    say(f"  {_fg(114, _OK)} {msg}")
+
+
+def info(msg):
+    say(f"  {_dim(_DOT)} {msg}")
+
+
+def warn(msg):
+    say(f"  {_fg(221, _WARN)} {msg}")
+
+
+def kv(label, value):
+    say(f"  {_dim(label.ljust(11))}{value}")
+
+
+class spin:
+    """The installer's spinner around a slow step, then a mark: ok when the block finished, x when it raised."""
+
+    def __init__(self, msg, done=""):
+        self.msg, self.done, self._stop, self._t = msg, done, None, None
+
+    def __enter__(self):
+        if _TTY:
+            import threading
+            self._stop = threading.Event()
+            frames = "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f" if _UTF8 else "-\\|/"
+
+            def go():
+                i = 0
+                while not self._stop.is_set():
+                    sys.stdout.write(f"\r  {_fg(141, frames[i % len(frames)])} {self.msg}")
+                    sys.stdout.flush()
+                    i += 1
+                    time.sleep(0.1)
+            self._t = threading.Thread(target=go, daemon=True)
+            self._t.start()
+        return self
+
+    def __exit__(self, et, ev, tb):
+        if self._t:
+            self._stop.set()
+            self._t.join()
+            sys.stdout.write("\r\033[K")
+        if et is None:
+            ok(self.done or self.msg)
+        return False
+
+
 def die(msg, code=1):
-    print(f"\n  x {msg}\n", file=sys.stderr, flush=True)
+    print(f"\n  {_fg(203, _NO)} {_bold(msg)}\n", file=sys.stderr, flush=True)
     sys.exit(code)
 
 
@@ -218,18 +304,22 @@ def main():
     check_only, assume_yes = "--check" in args, "--yes" in args or "-y" in args
     root = find_root()
     cur = (root / "VERSION").read_text(encoding="utf-8").strip() if (root / "VERSION").exists() else "0"
-    say(f"\n  Void OS folder:  {root}")
-    say(f"  Installed:       {cur}")
+    banner("update")
+    kv("Folder", root)
+    kv("Installed", _bold(cur))
     want = args[args.index("--version") + 1] if "--version" in args[:-1] else ""
     if want and not re.fullmatch(r"\d+(\.\d+){1,3}", want):
         die("--version takes a version number, like 1.2.0.")
     rel = latest_release(want)
-    say(f"  {'Asked for' if want else 'Newest release'}:  {rel['version']}  ({'checksummed zip' if rel['sha256'] else rel['kind'] + ' zip'})")
+    kv("Asked for" if want else "Newest", f"{_bold(rel['version'])}  {_dim('(' + ('checksummed zip' if rel['sha256'] else rel['kind'] + ' zip') + ')')}")
+    say()
     if vtuple(rel["version"]) <= vtuple(cur):
-        say("\n  Already up to date. Nothing to do.\n")
+        ok("Already up to date. Nothing to do.")
+        say()
         return
     if check_only:
-        say(f"\n  {rel['version']} is available. Run again without --check to install it.\n")
+        info(f"{_bold(rel['version'])} is available. Run again without --check to install it.")
+        say()
         return
     if not assume_yes and sys.stdin and sys.stdin.isatty():
         if input(f"\n  Update {cur} -> {rel['version']}? Your data and settings are not touched. [Y/n] ").strip().lower() in ("n", "no"):
@@ -240,7 +330,7 @@ def main():
     swapped = []
     try:
         # 1. download (the right Accept header for each kind: assets want octet-stream, source zips do not)
-        say("\n  Downloading...")
+        say(f"  {_fg(141, _bold('[1/3]'))} {_bold('Downloading and checking')}")
         zpath = work / "release.zip"
         accept = "application/octet-stream" if rel["kind"] == "asset" else "application/vnd.github+json"
         h, got = hashlib.sha256(), 0
@@ -254,11 +344,11 @@ def main():
                     raise RuntimeError("The download is far larger than any Void OS release; stopped.")
                 h.update(chunk)
                 out.write(chunk)
-        say(f"  Downloaded {got // 1024} KB")
+        ok(f"Downloaded {got // 1024} KB")
         # 2. verify
         if rel["sha256"] and h.hexdigest().lower() != rel["sha256"]:
             raise RuntimeError("The download doesn't match the release's SHA-256. Nothing was changed.")
-        say("  Checksum OK" if rel["sha256"] else "  (GitHub gave no checksum for this zip; relying on HTTPS)")
+        ok("Checksum matches") if rel["sha256"] else warn("GitHub gave no checksum for this zip; relying on HTTPS")
         # the checksum comes from the same place as the zip; the signature is what proves the release was made by Void OS's own key
         if rel.get("sig_url"):
             try:
@@ -268,9 +358,9 @@ def main():
                 raise RuntimeError(f"The release's signature couldn't be downloaded ({e}). Nothing was changed.")
             if not verify_release_signature(h.hexdigest(), sig_text):
                 raise RuntimeError("This release's signature is not valid: it was not made with Void OS's release key. Nothing was changed.")
-            say("  Signature OK")
+            ok("Signature is from the Void OS release key")
         elif os.environ.get("VOIDOS_ALLOW_UNSIGNED", "").strip().lower() in ("1", "true", "yes"):
-            say("  (this release is not signed; installing it because VOIDOS_ALLOW_UNSIGNED is set)")
+            warn("This release is not signed; installing it because VOIDOS_ALLOW_UNSIGNED is set")
         else:
             raise RuntimeError("This release is not signed, so it was not installed. Nothing was changed. "
                                "(Set VOIDOS_ALLOW_UNSIGNED=1 to install an unsigned release anyway.)")
@@ -295,16 +385,17 @@ def main():
             if not (new / must).exists():
                 raise RuntimeError(f"The release is incomplete (no {must}). Nothing was changed.")
         # 4. packages first: if this fails nothing has been touched
-        say("  Installing Python packages...")
+        say(f"\n  {_fg(141, _bold('[2/3]'))} {_bold('Python packages')}")
         node_only = (root / ".node-only").exists() and (new / "scripts" / "requirements-node.txt").is_file()
         wanted = new / "scripts" / "requirements-node.txt" if node_only else new / "requirements.txt"
-        r = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q",
-                            "-r", str(wanted)], capture_output=True, text=True, timeout=1800)
-        if r.returncode != 0:
-            tail = " ".join((r.stderr or r.stdout or "").strip().splitlines()[-3:])[:300]
-            raise RuntimeError(f"Couldn't install the new Python packages, so nothing was changed. {tail}")
+        with spin("Installing the new Python packages", "Python packages are ready"):
+            r = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q",
+                                "-r", str(wanted)], capture_output=True, text=True, timeout=1800)
+            if r.returncode != 0:
+                tail = " ".join((r.stderr or r.stdout or "").strip().splitlines()[-3:])[:300]
+                raise RuntimeError(f"Couldn't install the new Python packages, so nothing was changed. {tail}")
         # 5. back up, then swap
-        say("  Installing files...")
+        say(f"\n  {_fg(141, _bold('[3/3]'))} {_bold('Installing files')}")
         if backup.exists():
             shutil.rmtree(backup)
         backup.mkdir(parents=True)
@@ -344,11 +435,18 @@ def main():
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
-    say(f"\n  Updated {cur} -> {rel['version']}.  (Old files are kept in {backup})")
-    say("  Restart Void OS to use it:")
-    say("    Linux/macOS:  voidos restart        (or: sudo systemctl restart voidos)")
-    say("    Windows:      close the Void OS window, then Start menu > Void OS > Start Void OS")
-    say("                  (or use Restart in Settings > Updates once it shows the new version)\n")
+    ok("Files installed")
+    say()
+    arrow = "\u2192" if _UTF8 else "->"
+    ok(_bold(f"Updated {cur} {arrow} {rel['version']}"))
+    info(_dim(f"The old files are kept in {backup}"))
+    if not os.environ.get("VOIDOS_CTL"):                 # (`voidos update` restarts it itself)
+        say()
+        info("Restart Void OS to use it:")
+        say("      Linux/macOS:  voidos restart        (or: sudo systemctl restart voidos)")
+        say("      Windows:      close the Void OS window, then Start menu > Void OS > Start Void OS")
+        say("                    (or use Restart in Settings > Updates once it shows the new version)")
+    say()
 
 
 if __name__ == "__main__":

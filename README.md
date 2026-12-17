@@ -182,7 +182,9 @@ voidos start        # start it           voidos logs        # last 100 lines, th
 voidos stop         # stop it            voidos logs 500    # the last 500 lines
 voidos restart      # after editing .env voidos status      # running? where?
 voidos config       # edit .env          voidos enable|disable   # start at boot or not
-voidos update       # re-run the installer (keeps your data)
+voidos update       # download the newest release, check it, install it and restart (keeps your data)
+voidos update --check   # only say whether a newer release exists
+voidos reinstall    # re-run the whole installer (keeps your data)
 ```
 
 `voidos logs` tidies the output: a time column, messages lined up, warnings in
@@ -1131,7 +1133,7 @@ A second computer or Pi with the **full Void OS** can take over when the Nexus i
 
 1. On the Nexus: **Nodes** → **+ Add node**, and copy the join code.
 2. On the other server (not a Nexus): **Nodes** → **Stand by for a Nexus**, paste the code, enter your password, and check the number on both.
-   Then run the installer on that server once more, so that its firewall lets your devices in if it ever takes over: `voidos update --standby` (Linux, macOS) or `scripts\install.cmd -Standby` (Windows).
+   Then run the installer on that server once more, so that its firewall lets your devices in if it ever takes over: `voidos reinstall --standby` (Linux, macOS) or `scripts\install.cmd -Standby` (Windows).
 3. On the Nexus: **Fallbacks** → **Choose a standby**, pick how long the Nexus must be gone (2 minutes to 1 day), enter your password.
 
 The standby keeps an up-to-date copy of what running the Hive takes: its certificate and signing key, the node list, app and script records, watchdog and fallback settings. Not your files, accounts, backup recovery key or assistant.

@@ -146,6 +146,7 @@ Void OS installer for Windows
             sync      rclone - continuous Dropbox/Google Drive sync     (winget)
             docker    Docker Desktop - App Store & Containers           (winget, large)
             office    LibreOffice - PowerPoint/Word/Excel previews      (winget, large)
+            media     FFmpeg - video conversion, Discord bot voice      (winget)
             defender  Exclude Void OS's tmp folder from Defender scans  (admin)
             firewall  Allow other devices on your network to connect    (admin)
             devmode   Developer Mode - needed to mount SMB shares       (admin)
@@ -532,10 +533,10 @@ if ($Role -eq 'node') {
 }
 
 # ── features ───────────────────────────────────────────────────────────
-$FeatureNames = @('tunnel','sync','docker','office','defender','firewall','devmode','nfs')
+$FeatureNames = @('tunnel','sync','docker','office','media','defender','firewall','devmode','nfs')
 $Feat = @{
   tunnel = (Has-Command 'cloudflared'); sync = (Has-Command 'rclone'); docker = (Has-Command 'docker')
-  office = $true
+  office = $true; media = $true
   defender = $true; firewall = $true; devmode = $false; nfs = $false
 }
 foreach ($pair in @(@($With, $true), @($Without, $false))) {
@@ -551,6 +552,7 @@ if ($Role -ne 'node' -and -not $Yes) {
   $Feat.tunnel   = Ask-YesNo 'Cloudflare Tunnel — reach Void OS from anywhere?' $Feat.tunnel
   $Feat.sync     = Ask-YesNo 'rclone — continuous Dropbox/Google Drive sync?' $Feat.sync
   $Feat.office   = Ask-YesNo 'LibreOffice — preview PowerPoint/Word/Excel files with their real layout? (large download)' $Feat.office
+  $Feat.media    = Ask-YesNo 'FFmpeg — convert videos, and voice for the Discord bot?' $Feat.media
   $Feat.docker   = Ask-YesNo 'Docker Desktop — App Store & Containers? (large download, needs WSL 2)' $Feat.docker
   $Feat.defender = Ask-YesNo "Exclude Void OS's tmp folder from Defender scans? (faster uploads; admin)" $Feat.defender
   $Feat.firewall = Ask-YesNo 'Let other devices on your home network connect? (admin)' $Feat.firewall
@@ -736,6 +738,7 @@ if ($Feat.office) { $anyTool = $true
   if ((Has-Command 'soffice') -or (Test-Path "$env:ProgramFiles\LibreOffice\program\soffice.exe") -or (Test-Path "${env:ProgramFiles(x86)}\LibreOffice\program\soffice.exe")) { Ok 'LibreOffice already installed' }
   else { Install-Winget 'LibreOffice' 'TheDocumentFoundation.LibreOffice' 'soffice' }
 }
+if ($Feat.media) { $anyTool = $true; Install-Winget 'FFmpeg' 'Gyan.FFmpeg' 'ffmpeg' }
 if (-not $anyTool) { Info 'No optional tools selected' }
 
 # ── 5. Configuration ───────────────────────────────────────────────────

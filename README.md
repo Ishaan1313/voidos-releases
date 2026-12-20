@@ -105,20 +105,6 @@ Every option is listed by `bash "scripts/install.sh" --help` / `.\install.ps1 -H
 
 ---
 
-## ⚖️ Core rule: changes are enforced instantly
-
-Whatever one person changes for another takes effect **immediately** — not at the next page load, next login or next restart. This applies to every setting that can affect other users, and to everything already running when the change is made:
-
-- 🚪 **Revoking a session** ends that device's terminal, intercom call and page within a second, and the page is sent to the sign-in screen. A session that disappears by any other route is swept within seconds.
-- 🎚️ **Changing a rank or a permission** (Terminal, Docker, Intercom, full file access, promote, demote, delete, Super User transfer, 2FA reset, password reset) updates the person's open page at once: navigation, buttons and pages appear or vanish without a reload. Access they lost is cut on the spot: a live terminal or call is closed, and copies and zips they started stop.
-- 📡 **Shared things** (tiles, drives and network shares, the server-wide interface default, the user list) are pushed to every open page that shows them.
-- 🔗 **Share links** stop working the moment they are revoked, even for a visitor who already unlocked them.
-- 🛟 If a push is ever missed (a dropped tunnel, a sleeping laptop) the page re-checks its own access when it reconnects, when the tab is shown again and every 10 seconds.
-
-New features follow the same rule: enforce on the server at the moment of the change, push it to open pages, and cancel work that depends on the old access (the hooks are in `modules/web.py`).
-
----
-
 ## 📑 Contents
 
 0. [Install in one line](#-install-in-one-line)
@@ -411,6 +397,10 @@ video, PDFs, ebooks and text open in a larger window (never bigger than 1500 px 
 
 **Ebook reader.** Books are read in your browser by [foliate-js](https://github.com/johnfactotum/foliate-js) (MIT licence, kept in `static/vendor/foliate`); nothing is converted or sent anywhere. The reader page lives at `/reader?path=…` and needs a signed-in account. A book can carry pictures, fonts and styles but no script at all: the page's security policy refuses every script inside a book. CBR (RAR comics) and DjVu are not supported.
 
+**FFmpeg.** The installer adds it by default (the `media` feature: `--without media`, or `-Without media` on Windows), with the
+Opus library on Linux and macOS. Video conversion and the Discord bot's voice features need it; without it they say it is missing.
+The Discord bot downloads its own Java for music.
+
 **LibreOffice previews.** The installer adds LibreOffice by default (Linux: the `office` feature, skip it
 with `--without office`; Windows: `-Without office`, installed with winget; on macOS install it yourself).
 On an existing Linux install run
@@ -574,7 +564,7 @@ replaced; anything wrong changes nothing. Installed apps are never touched, an
 older list can't replace a newer one, and `VOID_UPDATES=off` turns this off
 along with program updates. Whoever controls the repository controls the list,
 as with program updates; installs are still previewed and risky settings
-flagged. The list is built with `modules/catalog_pack.py` (see *Publishing the app list* below).
+flagged.
 
 **Install** shows a preview of the exact compose file and the image versions it
 will pull, then writes it into the app's own folder under `VOID_APP_DATA_DIR`,
@@ -641,14 +631,6 @@ Linux permissions, a full disk, ...) with the steps to fix it.
 Uninstalling keeps the app's data unless you tick *also delete data* and type
 the app's name. On Windows, a few community apps pass through Linux devices
 (USB/Zigbee sticks, GPUs) that Docker Desktop can't provide.
-
-**Publishing the app list** (maintainers). Convert the upstream community app definitions to
-the Void OS format (loopback-only ports, data under `{{DATA_DIR}}`, clean env values, an
-icon), check the folder with `modules/catalog_pack.py` (`validate_dir`) and build
-`app_catalog.zip` and `catalog.json` with its `build`. The zip can replace the repository's
-`app_catalog.zip` (ships with the next release), or both files can be attached to a GitHub
-release tagged `catalog` so every install gets it within a day with no program update. In a
-manifest, `"featured": true` puts an app in *Popular picks*.
 
 **Containers** lists every container with Start, Stop, Restart, Logs, Rebuild and
 Remove (optionally deleting the image too, unless another container uses it).
@@ -1116,13 +1098,6 @@ On a node, `voidos-node status`, `logs` and `leave` say what it is doing and tak
 - Removing a node ends its access at once. A device that is offline keeps what it already has.
 - Under **Hive settings**, **Identity** saves the Hive's keys and node list under a passphrase, so a replacement server can take over. Ordinary backups leave them out.
 
-### A copied device identity (Hive Network)
-
-A node's identity is a file on the device, so the Nexus also checks that the device calling is still the same one:
-
-- Each start of the node program is given a new pass. If two copies of one identity are used, the older pass shows up and **both are stopped**, and you are told.
-- A device that comes back on a different installation of its system (or a different processor, or with a different network card at a different address) shows **Needs your yes** and gets no work until you press **It's mine**. That is expected after reinstalling a device or restoring it from an old copy. If you changed nothing, remove it instead.
-
 ### Fallbacks (Hive Network)
 
 **Nodes** → **Fallbacks** (Super User only) says what takes over when something stops. Everything there is off until you switch it on, and each takeover or move is written to the audit log and sent as a notification.
@@ -1210,14 +1185,7 @@ tunnel targets `127.0.0.1` (not `localhost`), so it works on machines where
 
 ### Release signing
 
-Every program zip a release publishes comes with a `<zip>.sig`: an Ed25519 signature over the zip's SHA-256, made in the release workflow
-(`tools/sign_release.py`) with a private key kept as the GitHub secret `RELEASE_SIGNING_KEY`. An install checks the signature of the zip it
-downloaded against the public key built into `modules/updater.py` (`RELEASE_PUBKEY`) and refuses an update whose signature is wrong, even if
-the repository it came from was taken over. A release with no signature is still installed for now and the update's log entry says
-"release not signed". Without the secret the workflow still builds and publishes, unsigned, and prints a warning.
-
-The Windows app inside a release is signed with the same key (`VoidOSSync.sig`, over its version and SHA-256); the app
-checks it before updating itself.
+Releases are signed, and Void OS checks the signature before it installs an update.
 
 ### A stable address (Cloudflare Worker)
 
@@ -1274,7 +1242,7 @@ Immich, code-server) work cleanly.
   can't be reached it says "Void OS is offline". Workers made by Void OS know the app's name (`APP_NAME`); the dashboard's own
   Worker always says "Void OS is offline".
 - **Memory warning and swap.** When memory stays at 90% or more for a minute, every admin gets a bar on every page, a bell entry (and ntfy/email) naming the
-  containers or processes using the most, and a note when it is back to normal (`modules/memwatch.py`; thresholds `VOID_MEM_HIGH`, `VOID_MEM_CLEAR`, `VOID_MEM_SUSTAIN`).
+  containers or processes using the most, and a note when it is back to normal.
   On Linux Void OS also asks the kernel to stop itself and `cloudflared` last when memory runs out (`oom_score_adj -500`); that needs root, or
   `OOMScoreAdjust=-500` in the systemd unit. Settings > Updates & backup > *Memory & swap* (Super User, Linux) shows the swap in use and adds or removes a swap
   file: it reserves the space, runs `mkswap` and `swapon`, and adds the line to `/etc/fstab` so it stays after a reboot. It needs root or passwordless `sudo`;
@@ -1346,8 +1314,7 @@ Gated tiles show a lock.
   keeps working.
 - The unlock cookie works only for that one app and its current PIN; changing
   the PIN signs everyone out of that app.
-- Wrong guesses lock out the visitor, and a gate-wide limit
-  (`VOID_GATE_GLOBAL_MAX_FAILS`, 30 per 10 minutes) stops guessing from many
+- Wrong guesses lock out the visitor, and a gate-wide limit stops guessing from many
   addresses. Unlocks and failures appear in the Activity Log.
 - It's an extra layer, not a replacement for the app's own login, and not
   per-person identity.
@@ -1527,7 +1494,7 @@ address. The server can keep running; run them as the same user that owns the
 | `voidos backup [folder]` | a zip of `settings/` and `.env` (private to you: it holds accounts and the secret key) |
 | `voidos start`, `stop`, `restart`, `status`, `logs`, `update` ... | Linux and macOS: run the server (`voidos help`) |
 
-The secret is stored encrypted (see [Security](#security)), so a copy of
+The secret is stored encrypted, so a copy of
 `users.json` can't be used to generate codes; if `VOID_SECRET_KEY` changes, those
 accounts can't sign in until their two-factor sign-in is reset. Install
 `segno` (it's in `requirements.txt`) for the QR code; without it the page shows
@@ -1624,10 +1591,6 @@ A calendar over the notes of a vault (the calendar button under the command pale
   another calendar app. Anyone who has that address can read the vault's calendar; remove it to end that.
 - **Phone app.** Notifications with Snooze and Done, an *Up next* home screen widget, and *Make a reminder* when text is shared to the app. The dashboard has an *Up next* list.
 
-Code: the server is `modules/notes.py` (vaults, tree, read/write, index, search, themes) and for the calendar `modules/notes_dates.py`, `notes_calendar.py`, `notes_reminders.py` and `notes_ics.py`;
-the page is `modules/notes-app/` (CodeMirror 6, markdown-it, KaTeX, Mermaid, d3-force), built with
-`cd modules/notes-app && npm install && npm run build` into `static/notes/` (git-ignored; the release workflow builds it, like Draw).
-
 ## 🌐 Websites
 
 Publish a folder from Files as a public website on its own `name.<you>.workers.dev` address. For **Admins and the Super User only** (a guest
@@ -1686,7 +1649,7 @@ or go to `/draw`; it needs a signed-in account and can be switched off in Access
   pictures you add are saved as files where the vault keeps attachments; and saving without a change leaves the file exactly as it was. Equations, embedded notes
   and PDF pages that the plugin shows are kept untouched and appear as labelled boxes. Graphs, 3D objects and PDF or PowerPoint pages are switched off in these
   files, because the plugin couldn't show them. If the file changes somewhere else while it is open, the newer version is loaded, and anything drawn meanwhile
-  is kept beside it as a *conflicted copy*. Such a file is renamed, moved, deleted and shared in Files, not from Draw. The code is `modules/draw_md.py`.
+  is kept beside it as a *conflicted copy*. Such a file is renamed, moved, deleted and shared in Files, not from Draw.
 - **Saving.** Automatic, a moment after you stop drawing, and when you leave the page. The corner says *Saved*, *Saving…* or *Not saved*. If a
   save can't go through (your space is full, the connection dropped) the page keeps your work in the browser and tries again. If the same board
   was changed from another tab or phone, the two versions are merged instead of one overwriting the other.
@@ -1774,9 +1737,6 @@ Limits (environment variables, see `scripts/.env.example`): `VOID_DRAW_MAX_MB` (
 with `VOID_THREADS` and only on a machine that can take it; the 13th person can still draw and save, only the live view is missing),
 `VOID_DRAW_MODEL_MAX_MB` (25, one 3D model file), `VOID_DRAW_MODELS_BOARD_MB` (200, all the models put on one board together).
 Saving from the Android app: files the page builds itself (PNG or SVG export, a saved `.excalidraw`) go to the Downloads folder (app 1.0.13 and later).
-
-The page is built from `modules/draw-app/` (`cd modules/draw-app && npm install && npm run build` writes `static/draw/`). Releases contain the built result, so
-a Pi never needs Node. To move to a newer Excalidraw, change the version in `modules/draw-app/package.json`, rebuild, try it, and release.
 
 ## 💬 Chat
 
@@ -1928,97 +1888,21 @@ place rather than duplicating it.
 Everything else (rate limits, Cloudflare Worker settings, share-link and
 intercom limits…) is in `scripts/.env.example`.
 
-### Fair-use limits
-
-One account, or one visitor, can't use up what everyone shares. Each limit is
-adjustable in `.env` (all are listed, commented, in `scripts/.env.example`); going
-over one gives a clear "too many…" message.
-
-| Setting | Default | Limits |
-|---|---|---|
-| `VOID_MAX_DOWNLOADS_PER_USER` | `6` | Downloads and media streams going at once, per account |
-| `VOID_MAX_SHARE_DOWNLOADS_PER_IP` | `2` | Same, per visitor address on a public share link |
-| `VOID_DROP_MAX_GB` / `_MAX_FILE_GB` / `_MAX_FILES` | `50` / `20` / `5000` | The most an upload link can be set to take (total, per file, number of files) |
-| `VOID_DROP_OPEN_PER_IP` / `_OPEN_PER_LINK` / `_OPEN_TOTAL` | `6` / `24` / `120` | Files open at once through upload links, per visitor, per link, in all |
-| `VOID_DROP_BEGIN_PER_MIN` / `VOID_DROP_WRITERS` | `240` / `6` | Files a visitor may start per minute; pieces written at the same time |
-| `VOID_MAX_DOWNLOADS_GLOBAL` | `10` | Same, all together (keeps threads free for pages) |
-| `VOID_MAX_CONTROL_SOCKETS_PER_USER` | `5` | Open browser tabs per account (each holds a live-update connection) |
-| `VOID_MAX_CONTROL_SOCKETS_GLOBAL` | `16` | Same, all accounts together |
-| `VOID_MAX_FILE_JOBS_PER_USER` | `5` | Copy/move/delete jobs waiting or running, per account |
-| `VOID_MIN_FREE_MB` | `1024` | Free space always left on a drive; uploads and copies stop before using it (0 = off) |
-| `VOID_SHARED_QUOTA_MB` | `0` | Most a Guest can add to the Shared folder in total (0 = no cap) |
-| `VOID_THREADS` | `32` | Request threads on Linux/macOS |
-
-Already limited before: terminals (`VOID_MAX_TERMINAL_SESSIONS_*`), folder zips, searches,
-chunked uploads, App Store installs and public share downloads per minute.
-
----
-
 ## 🔄 Updates
 
-Void OS updates from the **GitHub releases** of its repository. Update checks are
-**on by default**.
+**Settings → Updates** (Super User) shows the current version, *Check now*, and *Install* when something newer exists. Void OS also
+checks once a day and tells the Super User in the bell. **Nothing installs without the Super User pressing Install.** Your
+settings, accounts, files and app data are never touched by an update. **Repair**, on the same page, puts back program files that
+were damaged or changed. To switch updates off, set `VOID_UPDATES=off` in `.env`.
 
-**The front end in a release is minified; the repository's is not.** In the copy that is built for a release, `static/*.js`,
-`static/*.css`, the scripts and styles inside `templates/*.html` that have no template syntax in them, and the comments in the
-templates are minified with esbuild (comments gone, local names shortened, one line); `static/vendor/`, which is already minified,
-is left alone. The private repository keeps the readable files, and nothing in it is ever changed by the build. The workflow
-installs esbuild and builds with `--web require`, so a release without it fails instead of shipping readable files. Locally,
-`python tools/protect.py . out` minifies when esbuild is installed (`npm i -g esbuild`) and says so when it isn't. What a browser
-downloads can never be fully hidden: this makes it hard to read, not impossible. A side effect: an error reported from the browser
-in a release points to line 1 and a column of `app.js`, not to a line of the readable file.
-
-**Update from the command line.** `scripts/update.py` updates an install without the in-app
-updater (versions 1.0.0 to 1.0.3 fail on *Install* with "HTTP Error 415"). It checks the SHA-256,
-backs up the program files, swaps them, installs the packages and never touches `.env` or your data:
+From the command line:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Ishaan1313/voidos-releases/main/update.py | ~/voidos/.venv/bin/python -
 ```
 ```powershell
-irm https://raw.githubusercontent.com/Ishaan1313/voidos-releases/main/update.py | & "$env:USERPROFILEoidos\.venv\Scripts\python.exe" -
+irm https://raw.githubusercontent.com/Ishaan1313/voidos-releases/main/update.py | & "$env:USERPROFILE\voidos\.venv\Scripts\python.exe" -
 ```
-Add `--check` to only see what is available. Then restart Void OS (`voidos restart`).
-
-**What an install downloads:** an attached zip named like `voidos-1.2.0.zip` if
-the release has one (and if GitHub shows a SHA-256 for it, the download must
-match), otherwise GitHub's automatic *Source code (zip)* for the tag. Either way
-only program files are used, and the `VERSION` file inside must equal the tag, so
-a release tagged without bumping `VERSION` is refused before anything changes.
-
-**For the person running Void OS:** **Settings → Updates** (Super User) shows the
-current version, *Check now*, and *Install* when something newer exists. Void OS
-also checks once a day and tells the Super User in the bell; **nothing ever
-installs without the Super User pressing Install**. Installing:
-
-1. downloads the release into `tmp/` and, when there's a published SHA-256,
-   checks it — any mismatch stops here with nothing changed;
-2. unpacks it, refusing any file that would land outside its folder, and checks it
-   really is a Void OS release of the expected version;
-3. installs its Python packages first — if that fails, nothing has changed;
-4. copies the current program files to `tmp/update/backup-<version>/`, swaps in
-   the new ones (undone automatically if anything fails). Only the newest 3 backups are kept; older ones are deleted, and
-5. restarts — anyone using Void OS sees the reconnect screen for a moment.
-
-**Repair** (Settings → Updates → *Repair*, Super User) is for a copy whose files were damaged or edited. *Scan* downloads the signed release of the version that is running (same SHA-256 and signature checks as an update), compares every program file with it and checks that the data files can be read; it changes nothing. *Repair* then puts back every changed or missing program file, moves files that are not part of the release to `tmp/update/repair-<time>/` (nothing is deleted; what it replaced goes there too), restores an unreadable data file from its last good copy (`users.json`, `apps.json`, `shares.json`, `app_stacks.json` and `server_settings.json` keep one as `<name>.bak`) and restarts. A damaged database, or a data file with no good copy, is reported and left alone. A source checkout has no release to compare with, so only the data check runs.
-
-`.env`, accounts, sessions, share links, your files, app data, logs and `.venv`
-are never touched. A new `app_catalog.zip` makes Void OS rebuild the App Store on
-that start.
-
-To switch updates off: `VOID_UPDATES=off` (no checking, no installing).
-`VOID_UPDATE_CHECK=false` only stops the daily automatic check.
-
-**Restarting** (the update, and *Restart Void OS*) restarts the whole server so
-new code and `.env` changes take effect. Under a service manager (systemd,
-launchd, Docker, NSSM) it stops and is started again; otherwise it starts a fresh
-copy of itself first. `VOID_RESTART_MODE=exit` or `respawn` overrides the
-detection.
-
-**Trust:** you are trusting whoever controls the release repository. A checksum
-only proves the download wasn't corrupted, not who published it, and GitHub's
-automatic source zip has no checksum at all (HTTPS to github.com protects it and
-Settings says so). Protect the publishing GitHub account with two-factor sign-in.
 
 ---
 
@@ -2104,7 +1988,7 @@ features.
 **Performance.** On Linux and macOS Void OS runs under **Gunicorn** with one worker
 and `VOID_THREADS` (32) threads, sized for a household or small group. Open tabs,
 terminals, slow downloads and gated tunnels each hold a thread while open, which is
-why they're capped (see [Fair-use limits](#fair-use-limits)). On Windows the server
+why they're capped. On Windows the server
 isn't limited to a fixed number of threads, but the same caps apply. **Don't raise the worker count:** tunnels, lockouts, transfers and
 uploads in progress live in the one process's memory, and a second worker would
 get its own disconnected copy. If many people keep terminals open all day, raise
@@ -2117,41 +2001,9 @@ command-line management tool (the Terminal and SSH cover that).
 
 ## 🔐 Security
 
-- **Permissions are enforced on the server.** The interface only reflects them.
-- **Two-factor sign-in (optional):** time-based codes (RFC 6238) plus one-time
-  backup codes; the secret is encrypted at rest, backup codes are stored only as
-  hashes, and WebDAV is closed to accounts that use it.
-- **Sign-in:** passwords are hashed (scrypt). Sign-ins are signed tokens backed by a
-  server-side session list, so any device can be signed out instantly. Changing a
-  password signs out other devices. After `VOID_MAX_ATTEMPTS` (5) wrong passwords an
-  IP is locked out for `VOID_LOCKOUT_SECONDS` (60); usernames can't be discovered
-  from response timing. Behind a proxy the real client IP is taken from the address
-  your proxy added, not one a client made up.
-- **Cross-site protection:** every change and every live connection (terminal,
-  intercom) must come from Void OS's own pages, which also blocks sibling subdomains.
-- **Files:** every path is checked against your access on every request; structural
-  folders can't be deleted, moved or renamed; App Store data is off limits to the
-  file manager, search and WebDAV; zips and share links never follow links out of a
-  folder; uploaded HTML/SVG can't run scripts in Void OS's pages; Windows file-name
-  tricks (drive letters, alternate data streams, device names) are refused.
-- **Secrets at rest:** Dropbox / Google Drive logins, saved network-share passwords
-  and notification passwords/tokens are stored **encrypted** with a key derived from
-  `VOID_SECRET_KEY`, in owner-only files. Anyone who can read `.env` on the server
-  can still decrypt them — this protects a copied data folder or backup, not a fully
-  compromised server. `.env` is created owner-readable only on Linux. Secrets are
-  never sent back to the browser, and terminal shells don't inherit them.
-- **Public links and the gate:** share links are signed and revocable with
-  per-visitor and per-link limits; gate cookies only work for their own app and
-  current PIN, with per-visitor and gate-wide lockouts.
-- **App Store:** ports bind to localhost only; risky compose features need explicit
-  confirmation; install requests can only carry what the preview generated.
-- **Updates:** installs come only from the repository fixed in the code, and only a
-  Super User can install.
-- **Know the limits:** terminal access is shell access as the server's user;
-  anyone allowed to use Docker can reach root-equivalent power through containers;
-  the update source is trusted; use **HTTPS** for anything beyond your own network
-  (a Cloudflare Tunnel or your own proxy) — WebDAV in particular sends the password
-  with every request.
+Permissions are enforced on the server, and two-factor sign-in is available for every account. Terminal access and Docker are as
+powerful as the server's own user, so give them only to people you trust. Use **HTTPS** for anything beyond your own network
+(a Cloudflare Tunnel or your own proxy).
 
 ---
 

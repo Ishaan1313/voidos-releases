@@ -135,6 +135,8 @@ Void OS installer
             intercom (Bluetooth + PipeWire audio)     default: on
             office   (LibreOffice: PowerPoint/Word/Excel previews
                       with their real layout)           default: on
+            media    (FFmpeg: video conversion, Discord bot voice)
+                                                      default: on
             mount    (let Void OS mount network shares without a
                       password — adds a sudo rule)    default: off
 
@@ -346,6 +348,11 @@ pkgs_for() {
     office:pacman) echo "libreoffice-fresh ttf-liberation" ;;
     office:zypper) echo "libreoffice-impress libreoffice-writer libreoffice-calc liberation-fonts" ;;
     office:apk) echo "libreoffice font-liberation" ;;
+    media:apt-get) echo "ffmpeg libopus0" ;;
+    media:dnf|media:yum) echo "ffmpeg-free opus" ;;
+    media:pacman|media:apk) echo "ffmpeg opus" ;;
+    media:zypper) echo "ffmpeg libopus0" ;;
+    media:brew) echo "ffmpeg opus" ;;
     *) echo "" ;;
   esac
 }
@@ -683,12 +690,12 @@ fi
 
 # ── features ──────────────────────────────────────────────────────────
 # Plain variables, not an associative array: macOS still ships bash 3.2.
-FEATURES="docker storage tunnel sync intercom office mount"
+FEATURES="docker storage tunnel sync intercom office media mount"
 feat()     { local v="F_$1"; [[ ${!v:-0} == 1 ]]; }
 feat_set() { printf -v "F_$1" '%s' "$2"; }
 # Everything is installed unless you say otherwise: the point of this installer is that nothing is
 # missing later. (The password-less mount rule is a privilege, so it stays off.)
-F_docker=1; F_storage=1; F_tunnel=1; F_sync=1; F_intercom=1; F_office=1; F_mount=0
+F_docker=1; F_storage=1; F_tunnel=1; F_sync=1; F_intercom=1; F_office=1; F_media=1; F_mount=0
 [[ $OS == Darwin ]] && { F_storage=0; F_intercom=0; F_office=0; F_mount=0; }
 TUNNEL_ENABLE=0       # installing cloudflared never switches the public tunnel on by itself
 for spec in "$WITH:1" "$WITHOUT:0"; do
@@ -710,6 +717,7 @@ if [[ $ROLE != node && $ASSUME_YES == 0 && -t 0 ]]; then
   q sync     "rclone — continuous Dropbox/Google Drive sync?"
   [[ $OS == Linux ]] && q intercom "Bluetooth audio intercom (BlueZ + PipeWire)?"
   [[ $OS == Linux ]] && q office   "LibreOffice — preview PowerPoint/Word/Excel files with their real layout (about 150-400 MB)?"
+  q media    "FFmpeg — convert videos, and voice for the Discord bot?"
   if [[ $OS == Linux && $F_storage == 1 ]]; then
     printf '  %s\n' "${D}Mounting SMB/NFS shares needs root. Void OS can be allowed to run only${R}"
     printf '  %s\n' "${D}mount/umount without a password — convenient, but anyone controlling Void OS${R}"
@@ -994,6 +1002,10 @@ if [[ $F_docker == 1 ]]; then any=1
 fi
 if [[ $F_storage == 1 && $OS == Linux ]]; then any=1; install_feature_pkgs storage "USB & network-share tools" || true; fi
 if [[ $F_office == 1 && $OS == Linux ]]; then any=1; install_feature_pkgs office "LibreOffice (document previews)" || true; fi
+if [[ $F_media == 1 ]]; then any=1
+  if command -v ffmpeg >/dev/null 2>&1 && [[ $OS == Darwin ]]; then ok "FFmpeg already installed"
+  else install_feature_pkgs media "FFmpeg (video conversion, voice)" || true; fi
+fi
 if [[ $F_intercom == 1 && $OS == Linux ]]; then any=1
   install_feature_pkgs intercom "Bluetooth & PipeWire" || true
   [[ $HAS_SYSTEMD == 1 && $HAVE_ROOT == 1 ]] && as_root systemctl enable --now bluetooth >>"$LOG" 2>&1 || true

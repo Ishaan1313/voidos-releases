@@ -450,6 +450,9 @@ if ($Uninstall -and (Test-Path (Join-Path $Root '.node-only'))) {      # a node:
   $n = Stop-RunningVoidOS; if ($n) { Ok 'Stopped the node' }
   if (-not (Test-NodeFolderOnlyOurs)) { Warn "Other users of this PC can change files in $Root, so nothing in it is run. Remove this node on the Nexus (Nodes page)." }
   elseif (Test-Path $VPy) { & $VPy (Join-Path $Root 'voidos.py') node leave }
+  if (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'VoidOS Node Terminal')) {      # the terminal service and its copy
+    $null = Invoke-Native 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Root 'scripts\node-terminal.ps1'),'off','-NoPause')
+  }
   if (Test-Path $NodeLnk) {
     $target = (New-Object -ComObject WScript.Shell).CreateShortcut($NodeLnk).TargetPath
     if ($target.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $NodeLnk -Force; Ok 'Removed the node from sign-in' }
@@ -660,6 +663,13 @@ if ($Role -eq 'node') {
     & $VPy $Main node join $Join
     if ($LASTEXITCODE -eq 0) { $Joined = $true } else { Warn 'Not joined yet — make a new code on the Nexus and join again' }
   } else { Info 'Not joined yet' }
+  # a terminal from the Nexus, as SYSTEM: on unless switched off (scripts\node-terminal.cmd off)
+  if ($Joined -and -not (Test-Path -LiteralPath (Join-Path $KeyDir 'terminal.off'))) {
+    Info 'Asking Windows for administrator rights so your Nexus can open a terminal on this PC'
+    $null = Invoke-Native 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Root 'scripts\node-terminal.ps1'),'on','-NoPause')
+    if ($LASTEXITCODE -eq 0) { Ok 'Your Nexus can open a terminal here. Switch it off with scripts\node-terminal.cmd off' }
+    else { Warn 'The terminal was not set up (it needs administrator rights and Python installed for all users). Later: scripts\node-terminal.cmd on' }
+  }
 
   if (-not (Get-NetFirewallRule -DisplayName "$AppName Node" -ErrorAction SilentlyContinue)) {
     Info 'Asking Windows for administrator rights so a watchdog can check on this PC'

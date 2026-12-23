@@ -267,7 +267,7 @@ no accounts yet, a **setup wizard** appears:
 1. **Account** — the first account becomes the **Super User**.
 2. **Storage** — server name, where files live, where installed apps keep data.
 3. **Access and security** — guest storage quota, maximum upload size, default
-   interface, whether the Terminal is on, and an optional Terminal password.
+   interface, whether the Terminal is on, and an optional Super User Key.
 4. **Integrations** (optional) — Dropbox / Google Drive API credentials.
 5. **Review** — shows exactly what will be written to `.env`, then saves.
 
@@ -685,9 +685,9 @@ through tunnels and proxies.
 - **Who:** the Super User always; Admins and Guests only when the Super User (or,
   for Guests, an Admin who has it) grants it. Admins' terminal access is off by
   default.
-- **Terminal password:** an optional second password, asked once per sign-in
-  before a shell opens. Set it in the wizard or **Access Control → Terminal
-  password** (Super User).
+- **Super User Key:** an optional second password on top of the account login. It is asked before a
+  shell opens, before the compose editor, and before the Advanced places in Files. Set it in the wizard or
+  **Access Control → Super User Key** (Super User). One unlock lasts 2 hours and covers all of these.
 - **Shell:** bash (or `$SHELL`) on Linux/macOS; PowerShell 7 if installed,
   otherwise Windows PowerShell. Change with `VOID_SHELL`, e.g. `wsl.exe`.
 - **Limits:** `VOID_MAX_TERMINAL_SESSIONS_PER_USER` (6) and
@@ -1080,18 +1080,75 @@ On a node, `voidos-node status`, `logs` and `leave` say what it is doing and tak
 | **Apps** | Runs App Store apps, with a tile on your home screen | 64-bit Linux, Docker, 1 GB of memory, and `sudo voidos-node apps on` there |
 | **Scripts** | Runs your Python scripts, as a user of their own with limits; the Nexus sends missing libraries | `sudo voidos-node scripts on` there; on Windows and Mac, the script installer in `scripts/`. Running one asks for your password |
 | **Heavy work** | Photo thumbnails for big imports, office files to PDF, video conversion when the Nexus is busy | Memory, plus the tools for the job. Phones are not sent video |
-| **Storage** | Keeps encrypted copies of folders you choose | 2 GB free |
+| **Storage** | Keeps encrypted copies of folders you choose, holds a drive you see in Files, or (as primary storage) keeps Shared and people's folders | 2 GB free |
 | **Intercom** | A phone as an intercom station and camera | Armed on the phone first |
 
 **Apps on a node** can also be opened by anyone on your home network at the node's own address, without the PIN gate. Your server's backups don't include them.
 
 **Backup to nodes:** choose folders under **Backup**. Copies are encrypted with a **recovery key** that is shown once: write it down, because without it nobody can read them. Restore from the same page, or with the **Open my backup** file if the server is gone. A node you trust can instead keep a readable copy in ordinary folders.
 
+#### Node drives (Storage Nodes)
+
+Every node with the **Storage** job also holds a drive. It appears in **Files**, in a **Storage Nodes** section of the side panel, apart from the server's own drives. You can make folders, upload, download, rename, move, and delete to a Recycle Bin and restore from it; deleting inside the bin removes a thing for good.
+
+- **Who sees it:** the Super User, and an Admin given the **Hive storage** permission, see every node drive and choose who else may use each one. Everyone else sees only the drives given to them. A shared drive is one set of folders for all who have it.
+- **On the node:** ordinary files in a folder called `Void OS Drive`, so they can be read there without Void OS. Set `VOID_NODE_DRIVE` on the node to keep it on another disk. This is separate from the encrypted backup copies.
+- Files travel through your server. A node that is off shows as offline. A phone can hold a drive. Assistants can't open node drives.
+
+#### Primary storage
+
+One node can keep the **Shared** folder and **everyone's personal folders** instead of the server. Paths don't change, so Files, Photos, Notes, search, share links, PC sync and WebDAV work as before.
+
+- **Needs:** a **Linux server** with `cifs-utils` (and root, or `sudo` without a password, to attach the folder; Linux 5.10 and util-linux 2.38 or newer), and a Linux or Windows node **on the same home network**. A phone can't do it.
+- **Setting it up:** **Nodes** → **Primary storage**. The Super User presses **Set up** on a node, runs the script shown on that node (with `sudo` on Linux, as administrator on Windows), presses **Connect**, then **Make primary**. Folders move over one by one, and new accounts are created there.
+- **Moving is careful:** files are copied while people keep working, the folder is paused, what changed is copied, every file is compared by checksum, and only then is it switched. The old copy stays where it was until someone deletes it under **Old copies**.
+- **Changing your mind:** move one person's folder elsewhere under **Where the folders are**, or press **Stop using** to bring everything back. A node with no folders and no old copies can be disconnected.
+- **If the node is off, those files are unavailable.** Files, share links, PC sync, cloud sync, Photos, Notes, Draw, Chat and the Hive backup pause for everyone until it is back. Nothing is written in their place meanwhile.
+- **Trust:** the node holds these files **unencrypted** and can read or change them. Use only a machine you trust.
+
+#### How much of a device a node uses
+
+- **The node program stays small and comes first.** On a Linux node its service runs at a higher priority than everything else (processor, disk, and last in line for the out-of-memory killer), so it keeps answering however busy the apps are. It mostly sleeps: it uses next to no processor and a few tens of MB.
+- **Heavy work uses the spare room.** A device does as many pictures, documents or videos at once as it has cores (half on a phone, which gets warm) and memory for, up to 16. Each extra job starts only while the processor is under 85% busy and memory is not nearly used, the first job always runs, and the work runs at the lowest priority, so apps and whoever uses the device come first. A device that is too warm takes nothing.
+- **Live stats can be switched off.** On a node's **Edit** screen, **Live processor, memory and temperature** is on by default. Off, the node stops reading them and the Nexus stops showing them. A job that needs a cool device is still checked on the device itself, when it starts. Switching it takes effect at once.
+- Update an existing Linux node by running the node installer on it again: the new priority settings are part of its service file.
+
+#### Terminal and commands on a node
+
+Each node card has **Terminal** (a tab on the Terminal page, beside the server's own shells) and **Run command** (one command and what it prints). Both run with **full rights on that device**: root on Linux, Pi and Mac, SYSTEM on Windows. A phone has no root, so there they run with the node app's own rights.
+
+- **Who:** the Super User only, after entering the **Super User Key** (one must be set).
+- **On by default.** Switch it off on the device itself: `sudo voidos-node terminal off` (Linux, Pi), `sudo scripts/node-terminal-mac.sh off` (Mac), `scripts\node-terminal.cmd off` (Windows), or the switch in the node app (phone), which also ends an open session within a minute. The same command with `on` brings it back. The installer remembers that you switched it off.
+- **What this means:** whoever gets your Super User account and Key, or takes over the Nexus or a standby Nexus, controls every node that has it on.
+- **A node you already have** gets it after you run the node installer on it again (phones: after updating the app). The Update button alone does not add it.
+- **Windows** needs Python installed for all users. After a Windows or Mac node leaves and joins another Hive, run the `on` command again.
+- Two terminals per node at most. A terminal ends after half an hour with nothing happening; a single command ends after 10 minutes. Opening a terminal and each command are written to the audit log; what is typed and shown inside a terminal is not recorded.
+- **Access Control** → **Terminal on nodes** switches it off for every node at once, and **Panic** closes all of them.
+
 **Phones** use node mode in the Void OS app. A phone may be stopped by its own battery saving; the setup screen lists what to allow.
+
+#### Reaching a Nexus at home from a VPS with Tailscale (no port forwarding)
+
+1. Make a free Tailscale account. In its admin page make an **auth key** (single use, expires in a day). Install Void OS on the home server with `VOIDOS_TAILSCALE_KEY=tskey-... sudo -E bash install.sh --role nexus` (or add `--tailscale-key tskey-...`; an existing server can run the installer again). It installs Tailscale and joins the server to your network. Doing it by hand also works: `curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up`.
+2. Make a second auth key the same way (each key is single use).
+3. On the VPS run the node installer with the join code from **Nodes → Add node** and the key:
+   `VOIDOS_TAILSCALE_KEY=tskey-... bash install.sh --role node --join hive1-...` (or `--tailscale-key tskey-...`).
+   It installs Tailscale on the VPS, joins your network, then joins the Hive. The join code always carries the Nexus's Tailscale address, so the node finds it without anything typed.
+- Linux and Mac only; on Windows install Tailscale yourself first. The Nexus must be on Tailscale when the join code is made. The same option works for a standby Nexus (`--standby`).
+
+#### Apps on a node over the internet
+
+A node can be anywhere: a cloud server (a VPS) or a device behind someone else's router, with the Nexus at home or the other way round. The node always calls the Nexus; the Nexus never needs a route to the node.
+
+- **Nexus on a public address, node behind a router** (a Pi at a friend's house): nothing to set up. The node calls out, and the Nexus's connection to the app goes back over a connection the node opens to it.
+- **Node on a public address, Nexus behind your router** (a VPS node for a Nexus at home): the node must be able to reach the Nexus's node port (7778). Forward that port on your router, or put both on one VPN (Tailscale, WireGuard), or give the node the Nexus's address through a TCP Cloudflare Tunnel. Once it can, apps on it work through the same connection.
+- A node that calls from a public address is treated as **far away** automatically: a new app there listens on that device only (not open to the internet) and is reached through the node's own connection to the Nexus. **Edit node** has **Far away, on the internet** to override this either way. Apps installed before the node was marked keep the way they were set up; reinstall to move them.
+- Each page load opens a few connections, and each one costs one extra round trip to the node, so a far node feels slower than one at home. The watchdog's "alive" checks and wake-on-LAN still need a direct route.
+- **Both behind routers** needs one of the Nexus's routes above (forward, VPN or Cloudflare), since the two devices have no way to find each other otherwise.
 
 ### Keeping it safe
 
-- A node talks only to your Nexus and can't see your files or accounts. A job is one of a fixed list of actions, signed by the Nexus, and runs once.
+- A node talks only to your Nexus and can't see your files or accounts. A job is one of a fixed list of actions, signed by the Nexus, and runs once. One of those actions opens a terminal or runs a command (see above), which is full control of that device unless you switch it off there.
 - Whoever controls the Nexus controls every node. Whoever holds a node, or has root on it, can read what is on it.
 - Script limits reduce accidents; they are not a sandbox. Only run scripts you understand.
 - **Access Control** can switch the Hive off, or only scripts. **Panic** stops asking nodes for anything and stops apps on them.
@@ -1364,7 +1421,7 @@ Super User, created during setup.
 | Terminal | always | off by default¹ | if granted |
 | Intercom | always | off by default¹ | if granted |
 | Panic button, notification settings and test messages | ✓ | ✗ (can read settings) | ✗ |
-| Error Log traces, clearing logs, Backup and restore, Updates, restarting the server, server-wide settings, Terminal password | ✓ | ✗ | ✗ |
+| Error Log traces, clearing logs, Backup and restore, Updates, restarting the server, server-wide settings, Super User Key | ✓ | ✗ | ✗ |
 | Transfer the Super User title | ✓ | ✗ | ✗ |
 | Sessions | everyone's | own + Guests' | own |
 
@@ -1489,7 +1546,7 @@ address. The server can keep running; run them as the same user that owns the
 | `voidos unlock` | lift the pauses after wrong passwords or codes, on a running server too |
 | `voidos signout <user>` / `--all` | end sessions |
 | `voidos make-superuser <user>` | hand the Super User title to an Admin (the old one becomes an Admin and is signed out, which also closes their open Terminal) |
-| `voidos reset-terminal-password` | set the Terminal's second password, or `--remove` it (restart to apply) |
+| `voidos reset-super-user-key` | set the Super User Key, or `--remove` it (restart to apply; the old name `reset-terminal-password` still works) |
 | `voidos doctor` | checks Python, folders, free space, `.env`, the secret key, the Super User, unreadable two-factor secrets, the port and helper programs |
 | `voidos backup [folder]` | a zip of `settings/` and `.env` (private to you: it holds accounts and the secret key) |
 | `voidos start`, `stop`, `restart`, `status`, `logs`, `update` ... | Linux and macOS: run the server (`voidos help`) |
@@ -1572,6 +1629,10 @@ A notes app inside Void OS (open it from the sidebar, or go to `/notes`). It can
   list (Settings > Appearance > Browse: only the theme's `theme.css` and `manifest.json` are downloaded, from the theme's own GitHub repository), add a `theme.css` of your own, or switch on CSS snippets.
   They live in the vault's `.void-notes/themes` and `.void-notes/snippets` folders. Themes can restyle everything but can't send anything out (the page's policy allows
   pictures from the vault and the browser only).
+
+- **Locked notes.** A note's menu has **Lock note…**: it asks for a password (typed twice, at least 8 characters) and the note is encrypted in its file. Opening it shows a card that asks for the password; once entered the note edits and saves like any other, and **Lock now** (in the note's menu), 10 minutes without a key press or click, or 3 minutes in a hidden tab lock it again. **Change lock password…** and **Remove lock…** (the note becomes plain text) are in the same menu. The password is **never stored and can't be recovered**: forget it and the note is gone. Only the owner of a vault can lock or unlock; someone it is shared with can open and edit a locked note if they know the password.
+  - **What stays visible:** the file name, where it is, its size and when it changed, and anything attached to it (pictures and files are separate and not locked). **What is hidden:** the text, so also its links, tags, headings, tasks, dates and reminders, the search (a locked note matches by name only), and its earlier versions (deleted when it is locked).
+  - A locked note can't be copied (Make a copy) or turned into a drawing. Six wrong passwords in ten minutes for one note pause further tries on it for a few minutes, counted for the file itself: another spelling of its name, another route or another account that can reach it all share the count.
 
 ### Calendar
 
@@ -1853,7 +1914,7 @@ passwords. It's created for you. If you change it, everyone is signed out and
 cloud accounts, network shares and notification channels have to be set up again.
 
 How `.env` is created and changed: the installer (or Void OS itself on first
-start) creates it; the setup wizard, *Access Control → Terminal password* and
+start) creates it; the setup wizard, *Access Control → Super User Key* and
 re-running the installer with `--port` / `--file-root` change it; updates never
 touch it. Settings changed inside the app (notifications, theme, default
 interface) live in their own data files, not `.env`. Every writer uses one shared

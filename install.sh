@@ -100,7 +100,7 @@ fi
 
 # ── options ───────────────────────────────────────────────────────────
 ASSUME_YES=0; NO_SERVICE=0; NO_START=0; UNINSTALL=0; PRIVATE_PY=0
-OPT_PORT=""; OPT_ROOT=""; WITH=""; WITHOUT=""; ROLE=""; OPT_JOIN=""; STANDBY=0
+OPT_PORT=""; OPT_ROOT=""; WITH=""; WITHOUT=""; ROLE=""; OPT_JOIN=""; OPT_TSKEY="${VOIDOS_TAILSCALE_KEY:-}"; STANDBY=0
 usage() {
   cat <<EOF
 Void OS installer
@@ -111,6 +111,10 @@ Void OS installer
       --role ROLE        standalone (default), nexus (other devices can join it) or
                          node (only works for a Nexus; installs just the node program)
       --join CODE        With --role node: the join code from the Nexus's Nodes page
+      --tailscale-key K  With --role node, --role nexus or --standby: install Tailscale here and join your
+                         Tailscale network with this auth key, so a Nexus at home and its nodes elsewhere
+                         reach each other with no port forwarding (or set VOIDOS_TAILSCALE_KEY, which
+                         keeps the key out of the process list)
       --standby          This server stands by for a Nexus: open the Hive port,
                          so devices can reach it when it takes over
       --port N           Web port (default 7777)
@@ -148,6 +152,7 @@ while [[ $# -gt 0 ]]; do
     -y|--yes) ASSUME_YES=1 ;;
     --role) ROLE="${2:?--role needs standalone, nexus or node}"; shift ;;
     --join) OPT_JOIN="${2:?--join needs the code from the Nexus}"; shift ;;
+    --tailscale-key) OPT_TSKEY="${2:?--tailscale-key needs an auth key from your Tailscale admin page}"; shift ;;
     --standby) STANDBY=1 ;;
     --port) OPT_PORT="${2:?--port needs a number}"; shift ;;
     --file-root) OPT_ROOT="${2:?--file-root needs a folder}"; shift ;;
@@ -497,10 +502,51 @@ EOF
   else ok "Script runner ready. To let your Nexus run scripts here: ${B}sudo voidos-node scripts on${R}"; fi
 }
 
+SHELL_DIR=/usr/local/lib/voidos-node-shell        # the terminal service's own copy, which only root can change
+SHELL_OFF=/etc/voidos-node/shell.off              # made by "voidos-node terminal off": the installer then leaves it off
+node_shell_install() {  # a terminal and commands from the Nexus, as root. On unless switched off: voidos-node terminal off
+  if [[ $HAS_SYSTEMD == 0 || $PY == "$NODE_DIR"/* ]]; then info "A terminal from the Nexus needs systemd and the system's own Python"; return 0; fi
+  mkdir -p "$SHELL_DIR"; rm -rf "$SHELL_DIR/modules" "$SHELL_DIR/pyarmor_runtime_000000"
+  cp -R "$SOURCE_DIR/modules" "$SHELL_DIR/modules"                        # from the downloaded copy, never from the node's folder
+  [[ -d $SOURCE_DIR/pyarmor_runtime_000000 ]] && cp -R "$SOURCE_DIR/pyarmor_runtime_000000" "$SHELL_DIR/"
+  if ! { "$PY" -m venv "$SHELL_DIR/.venv" && "$SHELL_DIR/.venv/bin/python" -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
+    rm -rf "$SHELL_DIR"; warn "The terminal service could not be set up (see $LOG); the rest of the node works"; return 0
+  fi
+  cat >"$SHELL_DIR/run" <<EOF
+#!/bin/sh
+exec "$SHELL_DIR/.venv/bin/python" -I -c "import sys; sys.path.insert(0, '$SHELL_DIR'); from modules.hive import shell; sys.exit(shell.main(sys.argv[1:]))" "\$@"
+EOF
+  cp "$SOURCE_DIR/VERSION" "$SHELL_DIR/VERSION" 2>/dev/null || true
+  chmod 755 "$SHELL_DIR/run"; chown -R root:root "$SHELL_DIR"; chmod -R go+rX,go-w "$SHELL_DIR"
+  cat >"/etc/systemd/system/$NODE_SERVICE-shell.service" <<EOF
+[Unit]
+Description=Void OS node: terminal for the Nexus (runs as root, takes only what the Nexus signed)
+After=network-online.target
+
+[Service]
+ExecStart=$SHELL_DIR/run serve $NODE_USER
+StateDirectory=voidos-node-shell
+StateDirectoryMode=0700
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload >>"$LOG" 2>&1 || true
+}
+node_shell_on() {  # after joining: pin the Nexus this device now belongs to
+  [[ -x $SHELL_DIR/run && ! -f $SHELL_OFF ]] || return 0
+  if "$SHELL_DIR/run" trust "$VOIDOS_DIR/settings/hive-node/node.json" >>"$LOG" 2>&1 \
+     && systemctl enable "$NODE_SERVICE-shell" >>"$LOG" 2>&1 && systemctl restart "$NODE_SERVICE-shell" >>"$LOG" 2>&1; then
+    ok "Your Nexus can open a terminal here (as root). Switch it off with: ${B}sudo voidos-node terminal off${R}"
+  else warn "The terminal service did not start (see $LOG)"; fi
+}
+
 UPDATER_DIR=/usr/local/lib/voidos-node-updater    # root's own copy of the program that brings the two helpers up to date
 node_updater_install() {  # lets the Nexus update the helpers above; switched on later with: voidos-node helpers on
   if [[ $HAS_SYSTEMD == 0 || $PY == "$NODE_DIR"/* ]]; then return 0; fi
-  [[ -d $APPS_DIR || -d $SCRIPTS_DIR ]] || return 0                       # no helpers, nothing to update
+  [[ -d $APPS_DIR || -d $SCRIPTS_DIR || -d $SHELL_DIR ]] || return 0      # no helpers, nothing to update
   mkdir -p "$UPDATER_DIR/scripts"; rm -rf "$UPDATER_DIR/modules" "$UPDATER_DIR/pyarmor_runtime_000000"
   cp -R "$SOURCE_DIR/modules" "$UPDATER_DIR/modules"                      # from the downloaded copy, never from the node's folder
   [[ -d $SOURCE_DIR/pyarmor_runtime_000000 ]] && cp -R "$SOURCE_DIR/pyarmor_runtime_000000" "$UPDATER_DIR/"
@@ -555,6 +601,11 @@ if [[ $UNINSTALL == 1 && ( $ROLE == node || -f $VOIDOS_DIR/.node-only || ( ( -f 
       as_root systemctl disable --now "$NODE_SERVICE-helpers" >>"$LOG" 2>&1 || true
       as_root rm -rf "/etc/systemd/system/$NODE_SERVICE-helpers.service" /usr/local/lib/voidos-node-updater /var/lib/voidos-node-helpers /etc/voidos-node/helpers.json
       ok "Removed the helper updater"
+    fi
+    if [[ -f /etc/systemd/system/$NODE_SERVICE-shell.service ]]; then
+      as_root systemctl disable --now "$NODE_SERVICE-shell" >>"$LOG" 2>&1 || true
+      as_root rm -rf "/etc/systemd/system/$NODE_SERVICE-shell.service" /usr/local/lib/voidos-node-shell /var/lib/voidos-node-shell /etc/voidos-node/shell.json /etc/voidos-node/shell.off
+      ok "Removed the terminal service"
     fi
     if [[ -f /etc/systemd/system/$NODE_SERVICE-scripts.service ]]; then
       as_root systemctl disable --now "$NODE_SERVICE-scripts.socket" "$NODE_SERVICE-scripts" >>"$LOG" 2>&1 || true
@@ -648,8 +699,9 @@ if [[ -z $ROLE && $IS_SERVER == 0 && $ASSUME_YES == 0 && -t 0 ]]; then
 fi
 [[ $ROLE == node && $IS_SERVER == 1 ]] && fail "This computer already has a Void OS server, so it can't be a node as well. Remove the server first: bash \"scripts/install.sh\" --uninstall"
 
+[[ -n $OPT_TSKEY && ( $ROLE == nexus || $STANDBY == 1 ) ]] && STEPS=$((STEPS+1))      # (Tailscale is a step of its own)
 if [[ $ROLE == node ]]; then
-  STEPS=5
+  STEPS=5; [[ -n $OPT_TSKEY ]] && STEPS=6
   [[ -f "$SETUP_DIR/requirements-node.txt" ]] || fail "This copy of Void OS is too old to be a node. Download the newest release."
   if [[ $OS == Linux ]]; then
     # The node runs as its own user, which can't look inside a home folder, so the program gets its own place.
@@ -818,6 +870,29 @@ if [[ $NEED_BUILD == 1 && -n $PM && $HAVE_ROOT == 1 ]]; then
   install_feature_pkgs build "Build tools (needed on $ARCH for some packages)" || true
 fi
 
+# Installs Tailscale (when it is missing) and joins this device to the person's Tailscale network with an auth key, so a Nexus at home and
+# its nodes elsewhere can reach each other without any port forwarding. $1: the name to show in the Tailscale admin page.
+tailscale_up() {
+  local default_name="$1"
+  step "Tailscale"
+  if ! command -v tailscale >/dev/null 2>&1; then
+    if [[ $OS == Linux ]]; then
+      info "Installing Tailscale from its own package repository (tailscale.com)"
+      if command -v curl >/dev/null 2>&1; then run "Installing Tailscale" bash -c 'curl -fsSL https://tailscale.com/install.sh | '"${SUDO:+sudo }"'sh' || warn "Tailscale couldn't be installed - see $LOG"
+      else warn "curl is needed to install Tailscale"; fi
+    else warn "Install Tailscale from tailscale.com/download, then run this again"; fi
+  fi
+  if command -v tailscale >/dev/null 2>&1; then
+    local host file; host="$(hostname -s 2>/dev/null | tr -cd 'A-Za-z0-9-' | cut -c1-40)"
+    file="$(mktemp)"; chmod 600 "$file"; printf '%s' "$OPT_TSKEY" >"$file"            # (a file, so the key never shows in the process list)
+    if as_root tailscale up --auth-key="file:$file" --hostname="${host:-$default_name}" --accept-dns=false >>"$LOG" 2>&1; then
+      ok "This device is on your Tailscale network ($(tailscale ip -4 2>/dev/null | head -n1))"
+    else warn "Tailscale didn't accept the key (it may be expired or already used) - make a new one and run this again"; fi
+    rm -f "$file"
+  fi
+  OPT_TSKEY=""
+}
+
 # ── a node: packages, joining, the service — and nothing else ─────────
 if [[ $ROLE == node ]]; then
   step "Node packages"
@@ -858,6 +933,24 @@ if [ "\${1:-}" = scripts ]; then       # as root: say which Nexus the script run
     *)   echo "usage: voidos-node scripts on [--key KEY] | off"; exit 2 ;;
   esac
 fi
+if [ "\${1:-}" = terminal ]; then      # as root: whether the Nexus may open a terminal here
+  [ -x "$SHELL_DIR/run" ] || { echo "This device can't offer a terminal (it needs systemd). Run the node installer again."; exit 1; }
+  case "\${2:-}" in
+    on)  rm -f $SHELL_OFF; "$SHELL_DIR/run" trust "$VOIDOS_DIR/settings/hive-node/node.json" && systemctl enable $NODE_SERVICE-shell && systemctl restart $NODE_SERVICE-shell $NODE_SERVICE; exit ;;
+    off) mkdir -p /etc/voidos-node; : >$SHELL_OFF; systemctl disable --now $NODE_SERVICE-shell; rm -f /etc/voidos-node/shell.json /run/voidos-node-shell.sock; systemctl restart $NODE_SERVICE; exit ;;
+    *)   echo "usage: voidos-node terminal on | off"; exit 2 ;;
+  esac
+fi
+if [ "\${1:-}" = join ] || [ "\${1:-}" = leave ]; then      # which Nexus may open a terminal follows which Hive this is in
+  cd "$VOIDOS_DIR" || exit 1
+  if command -v runuser >/dev/null 2>&1; then runuser -u $NODE_USER -- "$VPY" voidos.py node "\$@" || exit
+  else sudo -u $NODE_USER "$VPY" voidos.py node "\$@" || exit; fi
+  if [ "\$1" = leave ]; then rm -f /etc/voidos-node/shell.json
+  elif [ -x "$SHELL_DIR/run" ] && [ ! -f $SHELL_OFF ]; then
+    "$SHELL_DIR/run" trust "$VOIDOS_DIR/settings/hive-node/node.json" && systemctl enable $NODE_SERVICE-shell && systemctl restart $NODE_SERVICE-shell
+  fi
+  systemctl restart $NODE_SERVICE; exit
+fi
 if [ "\${1:-}" = helpers ]; then       # as root: say which Nexus may update this device's helpers
   [ -x "$UPDATER_DIR/run" ] || { echo "This device can't update its helpers remotely (it needs systemd and a helper). Run the node installer again."; exit 1; }
   case "\${2:-}" in
@@ -885,7 +978,9 @@ EOF
   NODE_AS=""
   if [[ $OS == Linux ]]; then NODE_AS=as_node; cd "$VOIDOS_DIR"; fi
   run "Checking the node program starts" $NODE_AS "$VPY" "$VOIDOS_DIR/voidos.py" node selftest || fail "The node program doesn't start — see $LOG"
-  if [[ $OS == Linux ]]; then rm -rf "${NODE_DIR:?}/.venv.old" "${NODE_DIR:?}/.tools.old"; node_apps_install; node_scripts_install; node_updater_install; fi
+  if [[ $OS == Linux ]]; then rm -rf "${NODE_DIR:?}/.venv.old" "${NODE_DIR:?}/.tools.old"; node_apps_install; node_scripts_install; node_shell_install; node_updater_install; fi
+
+  [[ -n $OPT_TSKEY ]] && tailscale_up voidos-node
 
   step "Joining the Hive"
   JOINED=0
@@ -893,6 +988,11 @@ EOF
   elif [[ -n $OPT_JOIN ]]; then
     if $NODE_AS "$VPY" "$VOIDOS_DIR/voidos.py" node join "$OPT_JOIN"; then JOINED=1; else warn "Not joined yet — make a new code on the Nexus and join again"; fi
   else info "Not joined yet"; fi
+  if [[ $JOINED == 1 && $OS == Linux ]]; then node_shell_on
+  elif [[ $JOINED == 1 && $OS == Darwin && ! -f /etc/voidos-node/shell.off ]]; then
+    info "A terminal from your Nexus runs as root here: macOS asks for your password"
+    sudo bash "$SETUP_DIR/node-terminal-mac.sh" on || warn "The terminal was not set up. Later: sudo scripts/node-terminal-mac.sh on"
+  fi
 
   step "Start on boot"
   if [[ $NO_SERVICE == 1 ]]; then info "Skipped (--no-service)"
@@ -927,6 +1027,12 @@ WorkingDirectory=$VOIDOS_DIR
 ExecStart="$VPY" "$VOIDOS_DIR/voidos.py" node run
 Restart=always
 RestartSec=5
+# The node program is small and must never lag: it gets the processor and the disk ahead of everything else on the device
+# (the apps it runs are not slowed by it: it mostly sleeps), and the system's out-of-memory killer picks anything else first.
+Nice=-5
+CPUWeight=300
+IOWeight=300
+OOMScoreAdjust=-800
 NoNewPrivileges=true
 ProtectSystem=full
 ProtectHome=true
@@ -1106,6 +1212,8 @@ if [[ $ROLE == nexus || $STANDBY == 1 ]]; then
     else warn "Open port $HIVE_PORT (TCP and UDP) in the firewall"; fi
   fi
 fi
+# a Nexus (or a standby) on Tailscale: nodes far away reach it by its Tailscale address, which every join code then carries
+[[ -n $OPT_TSKEY && ( $ROLE == nexus || $STANDBY == 1 ) ]] && tailscale_up voidos-nexus
 # The installing user owns the app folder's runtime data (installs via sudo)
 if [[ $EUID == 0 && $RUN_USER != root ]]; then chown -R "$RUN_USER:$RUN_GROUP" "$VENV" "$VOIDOS_DIR/.env" "$LOG" 2>/dev/null || true; fi
 

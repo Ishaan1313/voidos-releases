@@ -703,7 +703,7 @@ through tunnels and proxies.
 ## 🪟 PC sync (Windows app)
 
 A folder on a Windows PC that stays the same as a folder in Files, like Dropbox, with only the parts of a file that changed
-travelling. Get it from **Settings → Windows app** (or `https://yourserver/pc`): one small program for Windows 10 and 11
+travelling. The app is called **Void OS** (it was Void OS Sync) and does more than sync: its taskbar menu and box have **Open Void Pass**, which opens your password manager as an app window in Microsoft Edge or Chrome (or in the default browser if neither is installed). Void Pass is a page of your server, so you are signed in the way your browser is, and the vault still asks for its own password or passkey. Get it from **Settings → Windows app** (or `https://yourserver/pc`): one small program for Windows 10 and 11
 that installs for the signed-in Windows user without an administrator. It is not signed with a paid certificate, so Windows
 may say it "protected your PC" the first time: **More info → Run anyway**.
 
@@ -1651,6 +1651,28 @@ A calendar over the notes of a vault (the calendar button under the command pale
 - **Other calendars.** Import an `.ics` file, follow another calendar's address (read-only, fetched hourly, public addresses only), or give a vault a private `.ics` address of its own for
   another calendar app. Anyone who has that address can read the vault's calendar; remove it to end that.
 - **Phone app.** Notifications with Snooze and Done, an *Up next* home screen widget, and *Make a reminder* when text is shared to the app. The dashboard has an *Up next* list.
+
+## ↕️ Sidebar order
+
+Drag an entry in the sidebar to put it where you want it (press and hold first on a touch screen), or focus it and press Alt with the up or down arrow. Each account keeps its own order; **Settings → Appearance → Reset order** brings the usual one back.
+
+## 🔐 Void Pass
+
+A password manager inside Void OS, with a private vault for each account. Open it from the **Void Pass** button in the sidebar (or `/pass`).
+
+- **What it holds:** logins (username, password, websites, a 2FA secret, notes), secure notes and cards, with tags, favourites and a trash. Search, a password and passphrase generator, and live 2FA codes (the usual 6-digit codes that change every 30 seconds) are built in.
+- **Your passwords are encrypted in your browser** before they are sent. The server keeps only scrambled data: it can't read a title, a note or a password, and neither can whoever runs it. Copying a password clears the clipboard after 30 seconds.
+- **Signing in to Void OS does not open the vault.** It opens only with its own **vault password**, a **passkey made for Void Pass** (different from the one you sign in with) or your **recovery key**. The vault locks again after 5 minutes of no use by default (Settings > Locking), when the tab is hidden for a few minutes, or with the Lock button.
+- **A forgotten vault password** can be replaced with the recovery key shown once when the vault is made. Lose the password and the recovery key and nothing can open it: there is no reset. (If it is truly gone, you can delete the vault with your Void OS sign-in password and start again.)
+- **Security check:** weak, reused and old passwords and logins without 2FA are listed. *Check for breaches* compares your passwords with Have I Been Pwned; only the first 5 characters of each password's hash leave this server, never a password.
+- **Exporting:** the **Export** button (bottom of the sidebar) saves a CSV that other password managers and browsers can read (your vault password is asked first; it is plain text, so delete it after use; cards are not included), or the encrypted backup.
+- **On phones (Android app):** Void Pass is in the sidebar and as a launcher shortcut. Copied secrets are marked sensitive and cleared by the app itself, even in the background, and the screen can't be captured while Void Pass is open. Exports are saved to Downloads (on Android 9 and older, to the app's own folder, `Android/data/app.vessel/files/Download`). Passkeys don't work inside the app: unlock with the password. It needs HTTPS, like any browser.
+- **Moving passwords:** import a CSV from Chrome, Firefox, Edge, Safari, Bitwarden, 1Password, LastPass, Dashlane or Proton Pass (logins and notes; cards in an import are skipped), or export to CSV (plain text: delete it after use).
+- **To another Void OS:** *Download an encrypted backup* in Settings, then on the other server open Void Pass and choose *Restore from a backup file*. The same password and recovery key open it there. Passkeys don't travel (they belong to the address they were made for): add them again. A backup can also be added to a vault you already have, from Settings > Import a Void Pass backup.
+- **Passkeys for Void Pass** need a browser and authenticator that support the WebAuthn "PRF" extension (recent Chrome, Edge or Safari; Windows Hello, a security key or a phone). Settings > Add a passkey.
+- **Not included yet:** filling in passwords on other websites (a browser extension) and on phones, sharing items with other people, and storing the passkeys of other websites.
+
+With the list or an item in focus, **C** copies the password (or card number) and **U** the username.
 
 ## 🌐 Websites
 

@@ -1580,12 +1580,22 @@ A family photo and video library built into Void OS. Everyone with an account ad
 
 The index (dates, places, favorites, albums, links) is one SQLite file, `photos.db`. It can always be rebuilt from the folders; only albums, favorites, stacks, edits and share links exist nowhere else, so they are part of a Void OS backup.
 
-### Two ways to open it
+### Where it opens
 
-- **Inside Void OS**: the *Photos* entry in the sidebar, styled like the rest of Void OS.
-- **As an app of its own** at **`/photos`**: a separate full-screen page with its own look (a dark glass photo wall, a timeline by year, month or day, collections, albums). Open it from a browser tab or install it on a phone (menu, then *Install*), and it gets its own home-screen icon (`/photos/manifest.webmanifest`).
+The *Photos* entry in the sidebar shows the Photos app inside Void OS. The same app lives at **`/photos`**, for a browser tab of its own or to install on a phone (menu, then *Install*), where it gets its own home-screen icon (`/photos/manifest.webmanifest`). *Settings, Appearance, Photos* chooses whether the sidebar entry shows it in place or opens a new tab (remembered per device). Signing in through `/photos` returns to `/photos`.
 
-*Settings, Appearance, Photos* chooses which one the sidebar opens (remembered per device). Both use the same library, the same accounts and the same permissions. Signing in through `/photos` returns to `/photos`.
+On a wide screen a sidebar lists Photos, Timeline, Favorites, Videos, Places, your albums, and Tidy up, Archive, Locked folder and Trash. On a phone, tabs along the bottom hold Photos, Albums, Favorites and Library (everything else).
+
+### Arranging your photos
+
+- **Select**: click a photo's tick, then drag across others to take a run of them, or drag from an empty spot to draw a box. The tick beside a day takes the whole day. On a phone, press and hold a photo.
+- **Right-click** a photo for its actions; right-click an album in the sidebar to rename, share or delete it.
+- **Keyboard**: arrows move, Shift with arrows selects, X selects one, Enter opens, Ctrl+A selects everything loaded, F favorite, A archive, L add to album, Delete moves to the trash, `/` searches, `?` lists them all.
+- **Albums**: drag selected photos onto an album in the sidebar, or onto the **+** to make a new one. Inside an album you can remove photos (they stay in the library), choose the cover, and order it *Newest*, *Oldest* or *My order*; press **Rearrange** to drag photos into place.
+- **Albums page**: search them, sort by recently added, newest photos, name or your own order (**Rearrange** to set it).
+- **Tidy up**: bursts that can be stacked (all at once if you like), videos over 100 MB and screenshots.
+
+Nothing moves just because you clicked and slid a little: a photo can only be dragged once it is selected, and albums only while rearranging.
 
 ### Uploading, also through a tunnel
 
@@ -1593,7 +1603,7 @@ Photos and videos go up from the browser **in small resumable pieces** (4 MB to 
 
 ### What it does
 
-Timeline with a scrubber; full-screen viewer with swipe, zoom, video, **live and motion photos**; favorites and **archive** (per person); a **trash** (30 days, `VOID_PHOTOS_TRASH_DAYS`); **albums** the family can add to; **stacks** for burst shots; editing of date and place, and **rotate and crop** (the original file is never changed; thumbnails carry the edit); search by file name, camera and date range; **places** grouped from each photo's GPS (names are looked up on OpenStreetMap only when you press the button); download of originals or a **zip** of a selection; a **slideshow**; **share links** for an album or a photo (`/p/<token>`, no account needed, optional password and expiry, downloads can be switched off); a **locked folder** behind a PIN; **import** of folders already on the server (kept in place, or copied in); a bell notification to the family when someone adds photos (`VOID_PHOTOS_NOTIFY_DELAY` seconds of quiet first); storage use per person for admins. Everyone except the Super User can keep up to **40 GB** in Photos (`VOID_PHOTOS_USER_GB`, `0` for no limit); the trash counts until it is emptied.
+Timeline with a scrubber; full-screen viewer with swipe, zoom, video, **live and motion photos**; favorites and **archive** (per person); a **trash** (30 days, `VOID_PHOTOS_TRASH_DAYS`); **albums** the family can add to; **stacks** for burst shots; a **Tidy up** page; editing of date and place, and **rotate and crop** (the original file is never changed; thumbnails carry the edit); search by file name, camera, month or year ("march 2025") and date range; **places** grouped from each photo's GPS (names are looked up on OpenStreetMap only when you press the button); download of originals or a **zip** of a selection; a **slideshow**; **share links** for an album or a photo (`/p/<token>`, no account needed, optional password and expiry, downloads can be switched off); a **locked folder** behind a PIN; **import** of folders already on the server (kept in place, or copied in); a bell notification to the family when someone adds photos (`VOID_PHOTOS_NOTIFY_DELAY` seconds of quiet first); storage use per person for admins. Everyone except the Super User can keep up to **40 GB** in Photos (`VOID_PHOTOS_USER_GB`, `0` for no limit); the trash counts until it is emptied.
 
 ### Limits worth knowing
 
@@ -1601,9 +1611,8 @@ Timeline with a scrubber; full-screen viewer with swipe, zoom, video, **live and
 - A web page cannot delete files from the phone either. The upload list shows what has been backed up, so it can be deleted by hand.
 - The **locked folder** is a privacy screen (a PIN stands between the folder and someone using your signed-in phone), not encryption; its files stay in your photo folder on the server.
 - A family photo can be changed or deleted by the person who added it and by admins. Photos indexed in place are never moved, changed or deleted by Void OS.
+- Selecting by dragging, right-click and dragging onto albums need a mouse; on a phone use press-and-hold and the bar at the bottom.
 - Video thumbnails need the browser to decode the video; HEIC pictures show as a placeholder in browsers that cannot decode them unless the optional `Pillow` package makes thumbnails on the server.
-
----
 
 ## 📝 Notes
 
@@ -1652,9 +1661,22 @@ A calendar over the notes of a vault (the calendar button under the command pale
   another calendar app. Anyone who has that address can read the vault's calendar; remove it to end that.
 - **Phone app.** Notifications with Snooze and Done, an *Up next* home screen widget, and *Make a reminder* when text is shared to the app. The dashboard has an *Up next* list.
 
+## 🤖 Human check on sign-in
+
+Optional and **off** until the Super User switches it on (**Settings → Security → Human check on sign-in**). Pressing **Sign In** then shrinks the sign-in card down to Cloudflare's *Verify you are human* box (Turnstile), which grows back once passed, so bots can't try passwords from thousands of addresses.
+
+1. Enter the public names your server is reached by, then press **Create it for me** (it uses the Cloudflare account connected under *App addresses*; the token needs **Account → Turnstile → Edit**), or paste the keys of a widget you made yourself.
+2. Switch it on from one of those public addresses: you pass the box once, which proves the keys and the address work. Changing keys or addresses switches it off until you pass it again.
+
+Only visitors from the internet are asked. At home or over Tailscale there is no box, so a problem with Cloudflare can't keep you out; if it ever does, delete `settings/human_check.json` and the check is off. Visitors' browsers contact Cloudflare. It covers password sign-in on the web page; passkeys don't need it, and network drive (WebDAV) sign-ins are not covered (they keep their own limits).
+
+## 📱 On a phone
+
+The dashboard is laid out as one column: apps, what is up next, the server, then the quote. The clock and date are left to the phone's own status bar. Swipe in from the left edge of the screen to open the sidebar, and swipe left to close it (the menu button works as before). If your phone uses the left edge for *Back*, start the swipe a little way in.
+
 ## ↕️ Sidebar order
 
-Drag an entry in the sidebar to put it where you want it (press and hold first on a touch screen), or focus it and press Alt with the up or down arrow. Each account keeps its own order; **Settings → Appearance → Reset order** brings the usual one back.
+Press **Settings → Appearance → Rearrange** (or right-click a sidebar entry), drag the entries where you want them, then press **Done**. Outside that mode nothing can be dragged, so a click is always a click. Alt with the up or down arrow moves a focused entry at any time. Each account keeps its own order; **Settings → Appearance → Reset order** brings the usual one back.
 
 ## 🔐 Void Pass
 

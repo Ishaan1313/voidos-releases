@@ -1676,6 +1676,8 @@ If the box can't finish, the card says so and why, with Cloudflare's error numbe
 
 The dashboard is laid out as one column: apps, what is up next, the server, then the quote. The clock and date are left to the phone's own status bar. Swipe in from the left edge of the screen to open the sidebar, and swipe left to close it (the menu button works as before). If your phone uses the left edge for *Back*, start the swipe a little way in.
 
+The small dot in the bottom right corner of the dashboard shows another quote. Quotes come in random order, and this browser sees every one of its list before any comes round again. The dot is not there when you have chosen to keep one particular quote.
+
 ## ↕️ Sidebar order
 
 Press **Settings → Appearance → Rearrange** (or right-click a sidebar entry), drag the entries where you want them, then press **Done**. Outside that mode nothing can be dragged, so a click is always a click. Alt with the up or down arrow moves a focused entry at any time. Each account keeps its own order; **Settings → Appearance → Reset order** brings the usual one back.
@@ -1893,6 +1895,11 @@ sidebar button, and new messages that arrive by themselves without a refresh.
   (a second tab, *Everyone*, lists them; they open read-only, and opening someone else's chat is recorded in the activity log).
   The Super User can also delete any message. Nobody else, including other admins, can. Tell the people on your server.
 - **Limits.** 20 messages per 10 seconds per person, 4,000 characters per message, up to 10 attachments per message.
+
+### The Discord bot's sidebar entry
+
+While the Discord bot is switched on (**Settings → Discord bot**), the sidebar has a **Discord bot** entry that opens the bot's panel. The dot on it is green when the bot is connected, yellow while it is
+starting or has lost its connection, and red when it has stopped with a problem. Switch the bot off, or turn the feature off in Access Control, and the entry goes.
 
 ## 🔔 Notifications
 

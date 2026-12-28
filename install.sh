@@ -269,6 +269,18 @@ fi
 RUN_HOME="$(getent passwd "$RUN_USER" 2>/dev/null | cut -d: -f6 || true)"; RUN_HOME="${RUN_HOME:-$HOME}"
 RUN_GROUP="$(id -gn "$RUN_USER" 2>/dev/null || echo "$RUN_USER")"
 as_root() { if [[ -z $SUDO ]]; then "$@"; else sudo "$@"; fi; }
+# A router that is still starting (after a power cut, say) hands out no address. NetworkManager stops asking after 45 seconds and counts
+# the connection as made all the same, so the machine stays unreachable until someone restarts it. This has it keep asking for as long as it takes.
+NM_KEEP=/etc/NetworkManager/conf.d/50-voidos-keep-asking.conf
+keep_asking_for_address() {
+  [[ $OS == Linux && -d /etc/NetworkManager && $HAVE_ROOT == 1 ]] || return 0
+  as_root mkdir -p "${NM_KEEP%/*}" >>"$LOG" 2>&1 || return 0
+  if printf '%s\n' "# Written by the Void OS installer: keep asking the router for an address instead of giving up after 45 seconds." \
+       "# Delete this file to go back to Linux's own behaviour." "[connection]" "ipv4.dhcp-timeout=2147483647" | as_root tee "$NM_KEEP" >/dev/null; then
+    if command -v nmcli >/dev/null 2>&1; then as_root nmcli general reload conf >>"$LOG" 2>&1 || true; fi   # (read again, nothing is disconnected)
+    ok "If the router gives no address, this machine keeps asking"
+  else warn "Couldn't set the network to keep asking for an address"; fi
+}
 as_node() {  # a node's folder belongs to the node's user, so nothing in it is ever run as root once it is theirs
   if command -v runuser >/dev/null 2>&1; then as_root runuser -u "$NODE_USER" -- "$@"
   elif command -v sudo >/dev/null 2>&1; then sudo -u "$NODE_USER" "$@"
@@ -630,6 +642,7 @@ if [[ $UNINSTALL == 1 && ( $ROLE == node || -f $VOIDOS_DIR/.node-only || ( ( -f 
     else "$DIR/.venv/bin/python" "$DIR/voidos.py" node leave || true; fi
   fi
   if [[ -e /usr/local/bin/voidos-node ]]; then as_root rm -f /usr/local/bin/voidos-node && ok "Removed the voidos-node command"; fi
+  if [[ -e $NM_KEEP ]]; then as_root rm -f "$NM_KEEP" && ok "Removed the keep-asking network setting"; fi
   if [[ $OS == Linux && -d $NODE_DIR ]]; then
     cd /
     as_root rm -rf "$NODE_DIR" && ok "Removed $NODE_DIR"
@@ -654,6 +667,7 @@ if [[ $UNINSTALL == 1 ]]; then
     ok "Removed the $SERVICE service"
   fi
   if [[ -e /usr/local/bin/voidos ]]; then as_root rm -f /usr/local/bin/voidos && ok "Removed the voidos command"; fi
+  if [[ -e $NM_KEEP ]]; then as_root rm -f "$NM_KEEP" && ok "Removed the keep-asking network setting"; fi
   rm -f "$RUN_HOME/.local/bin/voidos" 2>/dev/null || true
   rm -rf "$VENV" "$TOOLS" && ok "Removed the Python environment (.venv)"
   printf '\n  %s\n  %s\n\n' "Void OS is uninstalled. To remove it completely, delete:" "${C}$VOIDOS_DIR${R}"
@@ -1049,6 +1063,7 @@ EOF
     fi
   fi
 
+  keep_asking_for_address
   CMD="voidos-node"; [[ $OS == Darwin ]] && CMD="\"$VPY\" \"$VOIDOS_DIR/voidos.py\" node"
   printf '\n'
   if [[ $JOINED == 1 ]]; then printf '  %s\n' "${G}${B}${OK} This device is a node of your Hive${R}"
@@ -1272,6 +1287,8 @@ EOF
   if as_root systemctl enable "$SERVICE" >>"$LOG" 2>&1; then ok "Installed the ${B}$SERVICE${R} service ${D}(starts on boot)${R}"; SERVICE_OK=1
   else warn "Couldn't enable the $SERVICE service"; fi
 fi
+
+keep_asking_for_address
 
 # The 'voidos' command: start, stop, restart, status, logs. Works with the service (systemd), a login
 # item (launchd) or, with neither, a plain background process.

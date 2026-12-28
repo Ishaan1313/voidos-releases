@@ -161,6 +161,14 @@ bash "scripts/install.sh" --uninstall
 
 On Linux and macOS the installer sets up **everything** Void OS can use by default (Docker, USB and network-share tools, cloudflared and Node for remote access, rclone, and Bluetooth/PipeWire audio), so nothing is missing later; use `--without` to skip any. Installing cloudflared does not switch the public tunnel on. The password-less mount rule is the one thing that stays off unless you ask for it (`--with mount`).
 
+On Linux with NetworkManager it also tells the machine to **keep asking the router for an address**. After a power cut the machine is often up before the router, and
+Linux would otherwise give up after 45 seconds and stay unreachable until restarted.
+
+- The setting is `ipv4.dhcp-timeout=2147483647` (no limit) in `/etc/NetworkManager/conf.d/50-voidos-keep-asking.conf`, for every connection that has no timeout of
+  its own. It is on by default, for servers and nodes; uninstalling removes it. Deleting the file turns it off until the installer is run again.
+- `voidos update` doesn't run the installer, so an existing install gets it from `voidos reinstall`.
+- `voidos url` leaves out Docker's internal addresses and says so when there is no address from the network.
+
 It also installs a **`voidos`** command:
 
 ```bash
@@ -196,7 +204,8 @@ newer, so an update brings the newest `voidos logs` too. If it isn't allowed to 
 there (root owns the folder and there is no passwordless `sudo`) it prints the one
 `sudo install ...` command to run by hand.
 
-After you create the first account, a **setup wizard** asks for every setting in `.env` (basics first, then one optional step per group of advanced settings, then a review). Anything left alone keeps its default.
+After you create the first account, a **setup wizard** asks for every setting in `.env` (basics first, then one optional step per group of advanced settings, then a review). Anything left alone keeps its default. It ends with a list of what setup doesn't ask about (two-factor,
+remote access, the phone app and Google push, calls, the assistant, Discord, Void Pass and more) and where each is switched on.
 
 Re-running the installer is safe: it keeps your `.env` and all data. Uninstalling removes the service and the Python environment but keeps your files, `.env` and Void OS's data. The `scripts` folder holds the installers and `.env.example`; leave it in place.
 
@@ -274,6 +283,13 @@ no accounts yet, a **setup wizard** appears:
 Every step after the account can be skipped and revisited later at `/setup`.
 Closing the tab mid-way resumes where you left off. Settings stored in `.env`
 take effect after a restart, and the wizard offers **Restart now**.
+
+The setup page shows the black hole with an orbit that fills as you go; the steps beside it can be pressed to move around (**Back** reaches your account again, so a
+mistyped username or password can be put right until setup is finished), a changed field is marked and can be undone, and
+the review takes you back to whichever change you press. After **Finish setup** a last screen lists the features that are switched on inside Void OS; pick one to have it
+opened first. It ends with the logo alone in the middle and a **Restart now** button. That reboots the **whole machine** where Void OS is allowed to (root or passwordless
+`sudo` on Linux, or Windows), and otherwise restarts only Void OS; **Not now** (or *I'll restart it myself*) goes straight in. On Windows, Void OS starts at sign-in, so it is
+back once you sign in again. *Skip setup* skips all of this.
 
 ---
 
@@ -566,6 +582,11 @@ along with program updates. Whoever controls the repository controls the list,
 as with program updates; installs are still previewed and risky settings
 flagged.
 
+**Newer versions of an installed app.** An app is offered a newer release of the same major version (never a pre-release or an older one). Docker Hub images are
+asked for their tags. For `ghcr.io` images the app's GitHub releases are asked, when the image is named after its project; where neither works, the version in the
+app list is what counts. Images with no version number (`latest`, `stable`) are compared build for build with the registry's. An app that couldn't be asked about
+says **Not checked** rather than "Up to date".
+
 **Install** shows a preview of the exact compose file and the image versions it
 will pull, then writes it into the app's own folder under `VOID_APP_DATA_DIR`,
 runs `docker compose up -d`, and adds a dashboard tile once it's running.
@@ -590,6 +611,14 @@ cancelled from the page.
   Docker chooses the host port, and may choose another after an update or a reboot,
   so Void OS checks every half minute and moves the tile's link (and its tunnel or custom
   address) to the app's new port by itself.
+- **A tile for a container of your own follows it too.** The tile remembers which container its port belongs to, so when Docker gives that container another port,
+  the link and tunnel move with it within a few seconds (a temporary tunnel gets a new public address then). If another container has taken the old port, the
+  tunnel is switched off at once rather than showing that one.
+  - What is remembered: the container's name and the port inside it, taken when the tile is saved, from the picker or the
+    typed port; older tiles learn it the first time their port is seen published. Picking from the list wins; an unchanged port keeps the remembered container.
+  - A tile that was **already** pointing at the wrong container has to be picked again once: nothing records which one it used to be.
+  - Containers on the host's network publish no port, so there is nothing to follow. A container made again under a random name is not recognised.
+  - Never followed onto a port that can't be published (Void OS's own, SSH, databases). Same code for the check at boot, so a tunnel is not started on a stale number.
 - A few apps (Portainer, Crafty, MineOS, UniFi) only serve their web page over HTTPS with a
   self-signed certificate. Their manifest says `"ui_scheme": "https"`, their tile opens
   `https://localhost:<port>` (your browser asks you to accept the certificate once), and tunnels,
@@ -659,10 +688,12 @@ choose where it goes (all your devices, other browsers, or one phone or PC) and 
 ### OpenClaw (optional)
 
 Only while **OpenClaw** is installed from the App Store, **Settings > Assistants** (admins) lets it work with this server. **Connect OpenClaw** writes a small skill called
-`voidos` into OpenClaw's workspace, together with an access token, and OpenClaw can then use your files, notes, calendar, clipboard and notifications:
+`voidos` into OpenClaw's workspace, together with an access token, and OpenClaw can then use your files, notes, calendar, clipboard and notifications, and change how Void OS looks for you:
 
 - **Limits you choose:** tick what it may do, and pick the one folder it can use from a list of the folders your account can open (the default is an `Assistant` folder in your own
-  files). It acts as the account that connected it, so one person at a time; connecting again takes it over. It can never delete files or change settings, accounts or apps.
+  files). It acts as the account that connected it, so one person at a time; connecting again takes it over. It can never delete files or change accounts or apps.
+- **Theme and dashboard:** with **Change your theme and how your dashboard looks** ticked, it can set your theme, clock (12 or 24 hour), background animation and its speed, the tab icon colour, whether the sidebar stays open, and the dashboard quote (on or off, where it comes from, its topic). Open pages take the change within about ten seconds. Nothing else in Settings.
+  An assistant connected before this existed doesn't have it: connect it again (a node's assistant: remove it and set it up again, which clears its memory).
 - **Always under your control:** the token works only on `/api/agent/...`, is stored hashed, is rate limited, and ends when you press **Disconnect**, when OpenClaw is uninstalled, or
   when the account's password is changed or the account removed.
 - **OpenClaw installed another way:** the Super User can tick "My OpenClaw is installed another way" in the same page, pick what it may do, its folder and this server's address, and
@@ -1192,8 +1223,9 @@ Heavy work already returns to the Nexus when no device can take it. Cameras, int
 ### An assistant on its own device (Hive Network)
 
 A Pi or computer in your Hive can be given to an assistant instead: the **Nodes** page, **Assistant**, **Set up the assistant** (Super User only, with your password). Void OS installs
-a fixed, tested version of OpenClaw there, connects it, and you write to it on that page. It runs from your own API key (Anthropic, OpenAI or Google); they charge for it and see what it reads.
+a fixed, tested version of OpenClaw there, connects it, and you write to it on that page. It runs from your own API key (Anthropic, OpenAI, Google or OpenRouter); they charge for it and see what it reads. With OpenRouter you can name the model as its site writes it (for example `anthropic/claude-sonnet-4.5`), or leave it to OpenRouter; what the assistant reads then goes to OpenRouter and to the company that runs the model.
 
+- **No AI key?** Choose **No AI key** in the setup and it only listens and speaks, for [Commands without an AI key](#commands-without-an-ai-key).
 - **The device:** 64-bit Linux with at least 1 GB of memory and about 4 GB free, apps switched on (Docker), only the Apps and Watchdog jobs and no other apps. One per Hive. Phones can't yet.
 - **What it can do:** what you tick there, in one folder, as above, plus **See the Hive** (which devices are online, their readings and recent alerts). It can never run scripts, change jobs,
   add or remove nodes, or press Panic, and it never gets full control.
@@ -1202,7 +1234,86 @@ a fixed, tested version of OpenClaw there, connects it, and you write to it on t
 - **Stopping it:** **Stop** or **Remove** on the card. **Panic** and switching **Assistants** off in Access Control refuse its requests at once and stop it.
 - **Be careful:** an assistant can be tricked by text it reads into doing what that text says, within what you allowed.
 
----
+### Calling it from anywhere (Ctrl+Shift+Space)
+
+With an assistant set up on a node (some requests need none: see [Commands without an AI key](#commands-without-an-ai-key)), the Super User can press **Ctrl+Shift+Space** (Cmd+Shift+Space on a Mac) anywhere in Void OS. A panel opens and a glowing border shows that
+the assistant can see the page. Speak or type what you want; **Escape** or the shortcut closes it. While it thinks, a light circles the border. The border stays yellow when the assistant
+can't be used (none set up, its device offline, stopped or still starting).
+
+The page stays usable underneath: clicks go through the glow. Drag the panel by its top bar to move it (it remembers the spot; double-click the bar to put it back), or press **–** to shrink it to a small round button. Small, it still listens, works and speaks; the ring round it
+shows which, and a red dot means it has something for you. The shortcut or a click opens it again.
+
+**On a phone** there is no shortcut, so the Super User has a button with a glowing dot in the top bar. Notes and Draw have no top bar: there the button floats, and you can drag it where it is not in the way. A touch screen wider than a phone gets the floating one. The keyboard stays down until you tap the text box, and in the Android app (1.0.27 or newer) **Back** closes the panel first.
+
+**Speaking.** Tick **Talk with me** when you set the assistant up (the device needs about 4 GB of memory and 6 GB free). The microphone then starts as soon as you call it:
+
+- It stops and sends by itself after a little over a second of quiet, so you don't see the words before they go. The microphone button stops it at once or starts it again; typing cancels it.
+- If you say nothing for 8 seconds it stops and sends nothing. One recording is at most 40 seconds.
+- Your speech becomes text on your own device (NVIDIA's Parakeet). Pick **How it listens** at setup, or change it later on the assistant's card (a new choice is downloaded first; until then it listens as before):
+  - **Standard:** 25 languages. About 1 GB of memory for listening.
+  - **Accurate:** English only, better in a noisy room, about twice as slow. Needs a device with 6 GB of memory; downloads 2.6 GB.
+  - **Light:** English only, about 0.3 GB of memory, more mistakes.
+- Standard understands English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Czech, Slovak, Slovenian, Croatian, Bulgarian, Romanian, Hungarian, Greek, Russian,
+  Ukrainian, Swedish, Danish, Finnish, Estonian, Latvian, Lithuanian and Maltese. **Not Hindi.**
+- Noise is reduced as your browser can, but it doesn't pick out your voice: other people talking nearby are written down too, and can keep it listening.
+- The microphone needs Void OS opened over https (or on the same computer). The first start after setup downloads about 950 MB before it can hear and speak.
+
+**Hearing the answer.** When you speak a question, the answer is also read aloud in English, in the voice called Bella, made on your own device. Typed questions are answered in writing only.
+The speaker button at the top of the panel turns reading aloud off; **Test voice** on the Nodes page checks that it works.
+
+- It starts reading as soon as the first sentence is written, without waiting for the rest, a few sentences at a time. It can take a sentence slower or faster, softer, lean on a word, or pause before a new subject. Lists, tables and code are not read out in full.
+- **Interrupt it** by starting to talk, or press the microphone button. It stops, and your next question tells it how far you heard. If it was still writing, it is stopped there. Say "stop" to just stop it. A cough or its own voice makes it pause and carry on.
+- **Stop** (the button while it works, or talking over it) says what was **done** and what was **not done**. Anything already done stays done; nothing is undone.
+- A very short word is sometimes missed while it talks; say it again or press the button. Headphones help if your speakers are loud.
+
+It answers in formatted text (lists, tables, code with a copy button, links that show where they go), and can do these things:
+
+- **Point things out** on the page: a box, circle, underline, highlighter stroke or arrow, in one of eight colours, with a short label. **Clear** takes them away.
+- **Take you** to another page.
+- **Write and draw:** in Notes it writes in the open note, and in Draw it adds shapes, lines and text to the open board or slide. A pointer marked **Void AI** shows where it is working, and one
+  **Ctrl+Z** takes back the whole answer. It never removes or moves what is already there on a drawing; in a note it can replace the text you have selected.
+- **Type a message** into the open chat. It is never sent for you.
+- **Ask before changing anything else.** Starting, stopping or restarting a container, or moving, renaming, trashing or making a folder in the folder you are looking at, appears as a button that says exactly what will
+  happen. Nothing happens until you press it, and saying "yes" does not press it.
+- **Ask you a question:** with up to four answer buttons (sometimes you can pick several), or in your own words. If you spoke your message, the microphone opens again after a question.
+- **Show your files:** a picture, sound, video or any other file, with Download and Show in Files. Nothing plays by itself, and nothing is loaded from other websites.
+
+What to know:
+
+- **What it sees:** the page you are on. On the dashboard, Containers, App Store and Files that is the visible words; in Notes, the text around your cursor; in Draw, what is on the board. On every other page its
+  name and the names of its headings, buttons and field labels, not what is in it. That goes to the AI company you chose, with your message.
+- **Never:** Void Pass, locked notes and the Photos locked folder. The panel and border are hidden there and nothing is read. It can't open Void Pass or the terminal.
+- **Going to another app** doesn't stop it. Changes meant for a note or slide you have left wait until you are back (**Take me there**); if it is in the middle of writing or drawing when you leave, it finishes and saves at once.
+- **Not yet:** feelings in the voice (it can't laugh or sound excited), watching it work step by step (you see its answer grow, not what its tools are doing), changing Photos, installing from the App Store (it can point at the button), other accounts,
+  and Notes or Draw opened in a tab of their own.
+
+### Commands without an AI key
+
+Void OS carries out three kinds of request itself. No AI company is involved and no key is needed. Type them in the Void AI panel (**Ctrl+Shift+Space**, Super User) or on the
+assistant's card, say them, or send them to your Discord bot. A task becomes a note in your calendar's folder, so it shows on the Board and the Calendar.
+
+| What you want | Say or type |
+|---|---|
+| Add a task | "add milk to my to-do list", "put milk on my tasks", "write milk in my todo list", "note down milk on my task list", "add to my list milk", "add a task to water plants", "create a to-do called water plants", "make a task water plants", "new task water plants" |
+| Be reminded | "remind me to stretch", "set a reminder to stretch", "add a reminder…", "create a reminder…", "make a reminder…", "give me a reminder…" |
+| Be called | "call me at 5 to leave", "ring me in 20 minutes", "phone me tomorrow at 8 to leave" |
+
+**Saying when.** Put any of these in the sentence:
+
+- today, tonight (9 PM), tomorrow, the day after tomorrow, this or tomorrow morning (9 AM), afternoon (3 PM), evening (7 PM), night (9 PM)
+- a weekday ("Friday", "next Friday"), "next week", a date ("5 January", "January 5th", "2027-01-05")
+- "in 20 minutes", "in half an hour", "in an hour", "in 2 days", "in a week"
+- "at 5", "at 5 pm", "at 17:30", "at five thirty", "noon", "midnight", "at 8 in the morning"
+- "every day", "every week", "every month", "every year", "every Monday", "daily", "weekly", "monthly" (give a time or day too)
+
+Without am or pm, 1 to 6 means afternoon, and 7 to 11 means morning unless that has passed. Fillers such as "hey Void", "can you" and "please" are ignored. A time already gone is refused.
+
+- **With an AI assistant set up**, a reminder or call with no time goes to the assistant instead, which can ask or work it out.
+- **Voice without a key:** on the Nodes page, choose **No AI key: tasks and reminders only** when you set the assistant up. Only the listening and speaking parts are installed
+  (same device needs as **Talk with me**), and it answers aloud, "Added …". Anything that isn't one of these requests gets a short note saying so.
+- **Typing needs no setup at all.** With no assistant the border stays yellow, and these requests still work.
+- **A call rings** only if **Calls from Void OS** allows it (see [Calls from Void OS](#calls-from-void-os)); if it is set to *Never*, you are told and get the reminder alone.
+- **Limits:** English only. There is one to-do list: named lists ("add milk to the shopping list") are not handled. One request at a time, not "add milk and eggs" as two tasks.
 
 ## 🌍 Remote access
 
@@ -1901,6 +2012,25 @@ sidebar button, and new messages that arrive by themselves without a refresh.
 While the Discord bot is switched on (**Settings → Discord bot**), the sidebar has a **Discord bot** entry that opens the bot's panel. The dot on it is green when the bot is connected, yellow while it is
 starting or has lost its connection, and red when it has stopped with a problem. Switch the bot off, or turn the feature off in Access Control, and the entry goes.
 
+### Talking to your assistant over Discord
+
+Turn on **Talk to your assistant here** (**Settings > Discord bot**, under Features). The Super User can then send the bot a **voice message** or write to it
+in a **direct message**. It answers in writing, and a voice message is also answered aloud with a sound file.
+
+- **From another Discord account:** in a direct message to the bot, type **/signin**. A form asks for a password or a code; what you type there is not posted
+  in the chat. It stays signed in for 2 hours, or until you send **sign out**. Void OS notifies you of each sign-in.
+- **The password** is one you set under **Sign in from another account**, at least 10 characters. It is for this form alone: Discord receives it, so it can't be
+  your Void OS password or Super User Key, and setting it asks for your Void OS password. The form doesn't hide the letters as you type.
+- **Wrong tries:** 5 from one account in an hour, or 10 from everybody in a day, block the password and the authenticator. If strangers used them up, press
+  **Clear wrong tries** in the same place.
+- **Or a code:** press **Make a code** there (10 minutes, works once), or use the 6 digits from your authenticator app. A code can also be sent as a plain message.
+- **See who is in, and put them out:** the same place lists every Discord account that can reach your assistant, signed in or linked, each with its own button.
+  On Discord, **/sessions** shows the list and signs accounts out; an account that only signed in can't unlink a linked one.
+- **The bot must be able to get a message from that account:** share a server with it, or add the bot's app to the account.
+- Anyone who gets into a signed-in account can tell your assistant what to do, and Discord can read what is said. It is off until you turn it on.
+- A voice message of up to about half a minute. No live voice calls through Discord.
+- [Commands without an AI key](#commands-without-an-ai-key) work here too, with or without an assistant (a voice message needs one, or the no-key voice setup).
+
 ## 🔔 Notifications
 
 ### The bell
@@ -1921,6 +2051,24 @@ dashboard) the Super User gets a "Server started" notice on every channel they t
 the machine itself has been running. A few minutes means the machine just booted, e.g. power came back; a long time
 means only Void OS was restarted. It can be switched off like any other event. A server without power can't send
 anything, so this arrives when it is back, not while it is out.
+
+### Calls from Void OS
+
+Void OS can ring you like a phone call: your phone and your open browser tabs ring, with **Answer** and **Decline**.
+
+- **Who can ring you.** Your own reminders from Notes, your assistant (it needs the permission to notify), and **Test a call**. Nobody else: a reminder
+  someone else set for you never rings, and neither does a note someone else can write (shared from Notes with the right to edit, or in a vault under
+  **Shared**): you get the notification without the ring.
+- **Which reminders.** **Settings > Account > Notifications > Calls from Void OS**: *Those with #call in them* (the default: write `#call` in the task or
+  event), *Every reminder of mine*, or *Never*. Quiet hours hold a reminder back, so nothing rings then. A reminder that arrives late because the server
+  was off doesn't ring. One that repeats until done rings again each time.
+- **On screen** the call shows the Void OS black hole, and its disc breaks up like a bad signal while something is being said.
+- **Answering.** It says why it called. For the Super User with an assistant that has a voice, you then just talk: it listens, answers aloud and listens
+  again. Say **done** or **snooze** for the reminder, **bye** to hang up; it hangs up by itself after a minute and a half of quiet. Without an assistant the
+  screen reads the reason out with the device's own voice and has **Say again**, **Snooze 10 min**, **Done** and **Hang up**.
+- **A phone rings at once only with Instant delivery on** (the Android app's **Phone** page), or with Google push set up. Without either, the phone looks
+  about every 15 minutes, by which time the call has given up. It needs app 1.0.28 or newer to ring as a call.
+- It rings for 45 seconds. A missed call that wasn't a reminder leaves a notice (a reminder keeps its own). One call at a time, at most 12 an hour.
 
 ### Email, Discord, Telegram and ntfy
 
@@ -2133,4 +2281,6 @@ Copyright (c) 2026, Ishaan Patil | corruptedarc. All rights reserved. You may vi
 
 ## Credits
 
+- Speech to text on an Assistant node: one of NVIDIA's Parakeet models, CC BY 4.0: TDT 0.6B v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) or TDT 0.6B v2 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), in the ONNX conversions by istupakov, or TDT-CTC 110M (https://huggingface.co/nvidia/parakeet-tdt_ctc-110m), in the ONNX export by OpenVoiceOS; run with onnx-asr (MIT). It is downloaded by the node, not shipped with Void OS.
+- Spoken replies on an Assistant node: Kokoro 82M by hexgrad, Apache 2.0, its ONNX file and voices from kokoro-onnx (MIT), which uses phonemizer and espeak-ng (both GPL 3.0). All are downloaded by the node, not shipped with Void OS.
 - Emoji pictures in Chat: Twemoji, copyright Twitter, Inc and other contributors, CC-BY 4.0 (https://github.com/jdecked/twemoji). Licence text is in `static/chat/emoji/LICENSE.txt`.

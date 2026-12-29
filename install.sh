@@ -405,7 +405,7 @@ node_apps_install() {  # the root helper that runs Docker for signed app jobs; s
   rm -rf "$APPS_DIR"; mkdir -p "$APPS_DIR"
   cp -R "$SOURCE_DIR/modules" "$APPS_DIR/modules"          # from the downloaded copy, never from the node's folder
   [[ -d $SOURCE_DIR/pyarmor_runtime_000000 ]] && cp -R "$SOURCE_DIR/pyarmor_runtime_000000" "$APPS_DIR/"
-  if ! { "$PY" -m venv "$APPS_DIR/.venv" && "$APPS_DIR/.venv/bin/python" -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
+  if ! { "$PY" -I -m venv "$APPS_DIR/.venv" && "$APPS_DIR/.venv/bin/python" -I -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
     rm -rf "$APPS_DIR"; warn "The app helper could not be set up (see $LOG); the rest of the node works"; return 0
   fi
   cat >"$APPS_DIR/run" <<EOF
@@ -447,7 +447,7 @@ node_scripts_install() {  # runs your Python scripts as a user of their own; swi
   mkdir -p "$SCRIPTS_DIR"; rm -rf "$SCRIPTS_DIR/modules" "$SCRIPTS_DIR/pyarmor_runtime_000000"      # (libraries you added stay)
   cp -R "$SOURCE_DIR/modules" "$SCRIPTS_DIR/modules"
   [[ -d $SOURCE_DIR/pyarmor_runtime_000000 ]] && cp -R "$SOURCE_DIR/pyarmor_runtime_000000" "$SCRIPTS_DIR/"
-  if ! { "$PY" -m venv "$SCRIPTS_DIR/.venv" && "$SCRIPTS_DIR/.venv/bin/python" -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
+  if ! { "$PY" -I -m venv "$SCRIPTS_DIR/.venv" && "$SCRIPTS_DIR/.venv/bin/python" -I -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
     rm -rf "$SCRIPTS_DIR"; warn "The script runner could not be set up (see $LOG); the rest of the node works"; return 0
   fi
   cat >"$SCRIPTS_DIR/run" <<EOF
@@ -521,7 +521,7 @@ node_shell_install() {  # a terminal and commands from the Nexus, as root. On un
   mkdir -p "$SHELL_DIR"; rm -rf "$SHELL_DIR/modules" "$SHELL_DIR/pyarmor_runtime_000000"
   cp -R "$SOURCE_DIR/modules" "$SHELL_DIR/modules"                        # from the downloaded copy, never from the node's folder
   [[ -d $SOURCE_DIR/pyarmor_runtime_000000 ]] && cp -R "$SOURCE_DIR/pyarmor_runtime_000000" "$SHELL_DIR/"
-  if ! { "$PY" -m venv "$SHELL_DIR/.venv" && "$SHELL_DIR/.venv/bin/python" -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
+  if ! { "$PY" -I -m venv "$SHELL_DIR/.venv" && "$SHELL_DIR/.venv/bin/python" -I -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
     rm -rf "$SHELL_DIR"; warn "The terminal service could not be set up (see $LOG); the rest of the node works"; return 0
   fi
   cat >"$SHELL_DIR/run" <<EOF
@@ -563,7 +563,7 @@ node_updater_install() {  # lets the Nexus update the helpers above; switched on
   cp -R "$SOURCE_DIR/modules" "$UPDATER_DIR/modules"                      # from the downloaded copy, never from the node's folder
   [[ -d $SOURCE_DIR/pyarmor_runtime_000000 ]] && cp -R "$SOURCE_DIR/pyarmor_runtime_000000" "$UPDATER_DIR/"
   cp "$SOURCE_DIR/scripts/update.py" "$UPDATER_DIR/scripts/update.py"      # it holds the release key the downloads are checked against
-  if ! { "$PY" -m venv "$UPDATER_DIR/.venv" && "$UPDATER_DIR/.venv/bin/python" -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
+  if ! { "$PY" -I -m venv "$UPDATER_DIR/.venv" && "$UPDATER_DIR/.venv/bin/python" -I -m pip install --disable-pip-version-check -q -r "$SOURCE_DIR/scripts/requirements-node.txt"; } >>"$LOG" 2>&1; then
     rm -rf "$UPDATER_DIR"; warn "The helper updater could not be set up (see $LOG); the rest of the node works"; return 0
   fi
   cat >"$UPDATER_DIR/run" <<EOF
@@ -996,6 +996,7 @@ EOF
   NODE_AS=""
   if [[ $OS == Linux ]]; then NODE_AS=as_node; cd "$VOIDOS_DIR"; fi
   run "Checking the node program starts" $NODE_AS "$VPY" "$VOIDOS_DIR/voidos.py" node selftest || fail "The node program doesn't start — see $LOG"
+  [[ $OS == Linux ]] && cd /      # nothing below runs as root from a folder the node program can write to
   if [[ $OS == Linux ]]; then rm -rf "${NODE_DIR:?}/.venv.old" "${NODE_DIR:?}/.tools.old"; node_apps_install; node_scripts_install; node_shell_install; node_updater_install; fi
 
   [[ -n $OPT_TSKEY ]] && tailscale_up voidos-node

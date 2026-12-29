@@ -306,9 +306,7 @@ The **Dashboard** opens with a one-line status ("Everything's running…", or th
 specific problem), your app tiles, and a **Server** panel with processor and
 memory gauges, network speed, and a capacity bar per drive.
 
-**Themes and wallpaper:** six colour themes, or your own photo as a wallpaper
-(JPG, PNG or WEBP, up to 12 MB, at most 5 uploads per account). There are no built-in wallpapers, and the
-`wallpapers/` folder is only created by the first upload. Wallpapers are private to the account that uploaded them.
+**Themes and wallpaper:** six colour themes. Photo wallpapers are switched off for now.
 
 **Settings** has a category list on the left and one page at a time:
 *Account*, *Appearance* (theme, background, layout, effects), *Security*
@@ -717,8 +715,14 @@ through tunnels and proxies.
   for Guests, an Admin who has it) grants it. Admins' terminal access is off by
   default.
 - **Super User Key:** an optional second password on top of the account login. It is asked before a
-  shell opens, before the compose editor, and before the Advanced places in Files. Set it in the wizard or
-  **Access Control → Super User Key** (Super User). One unlock lasts 2 hours and covers all of these.
+  shell opens, before the compose editor, before the Advanced places in Files, before installing or approving an
+  app that wants elevated access to the machine (the Docker socket, privileged mode, the host's folders) and before
+  running a script on a node. Set it in the wizard or **Access Control → Super User Key** (Super User). One unlock
+  lasts 2 hours and covers all of these.
+- **The key is changed on the server, not on the page.** The web pages can set the first key. After that, changing or
+  removing it takes `voidos reset-super-user-key` (add `--remove` to take it off) in a terminal on the server, then
+  `voidos restart`, so someone who gets your password or finds you signed in can't replace it. Set one: without a
+  key, the password alone opens the Terminal.
 - **Shell:** bash (or `$SHELL`) on Linux/macOS; PowerShell 7 if installed,
   otherwise Windows PowerShell. Change with `VOID_SHELL`, e.g. `wsl.exe`.
 - **Limits:** `VOID_MAX_TERMINAL_SESSIONS_PER_USER` (6) and
@@ -737,6 +741,8 @@ A folder on a Windows PC that stays the same as a folder in Files, like Dropbox,
 travelling. The app is called **Void OS** (it was Void OS Sync) and does more than sync: its taskbar menu and box have **Open Void Pass**, which opens your password manager as an app window in Microsoft Edge or Chrome (or in the default browser if neither is installed). Void Pass is a page of your server, so you are signed in the way your browser is, and the vault still asks for its own password or passkey. Get it from **Settings → Windows app** (or `https://yourserver/pc`): one small program for Windows 10 and 11
 that installs for the signed-in Windows user without an administrator. It is not signed with a paid certificate, so Windows
 may say it "protected your PC" the first time: **More info → Run anyway**.
+
+**Calls.** With **Void OS notifications** on, a call (from Void OS or from a chat) opens a ringing window with **Answer** and **Decline** (app 1.2.8 or newer).
 
 **Setting it up.** Enter the server's address and press **Connect**. The browser opens, you sign in if needed (two-factor
 sign-in works) and press **Allow**; the app never sees your password. Then choose what to sync (**My Files**, **Shared** or
@@ -1625,8 +1631,8 @@ authentication** (any rank), the same way Discord does it:
    time in place of an app code.
 
 From then on, signing in asks for your password and then a code. Turning it on
-signs out your other devices. To turn it off, or to get new backup codes, you
-re-enter your password (and a code to turn it off). Wrong codes count toward the
+signs out your other devices. To turn it off, or to get or choose backup codes, you
+re-enter your password and give a code. Wrong codes count toward the
 sign-in lockout, an account pauses for 5 minutes after 5 wrong codes, and a code
 can't be used twice.
 
@@ -1670,7 +1676,7 @@ address. The server can keep running; run them as the same user that owns the
 | `voidos reset-password <user>` | a new password; two-factor stays on with a one-time recovery code (`--no-2fa`, `--generate`, `--hours N`) |
 | `voidos reset-2fa <user>` / `--all` | turn two-factor off for one account or everyone |
 | `voidos unlock` | lift the pauses after wrong passwords or codes, on a running server too |
-| `voidos signout <user>` / `--all` | end sessions |
+| `voidos signout <user>` / `--all` | end sessions and unlink phone, PC and Discord |
 | `voidos make-superuser <user>` | hand the Super User title to an Admin (the old one becomes an Admin and is signed out, which also closes their open Terminal) |
 | `voidos reset-super-user-key` | set the Super User Key, or `--remove` it (restart to apply; the old name `reset-terminal-password` still works) |
 | `voidos doctor` | checks Python, folders, free space, `.env`, the secret key, the Super User, unreadable two-factor secrets, the port and helper programs |
@@ -1818,7 +1824,7 @@ A password manager inside Void OS, with a private vault for each account. Open i
 - **What it holds:** logins (username, password, websites, a 2FA secret, notes), secure notes and cards, with tags, favourites and a trash. Search, a password and passphrase generator, and live 2FA codes (the usual 6-digit codes that change every 30 seconds) are built in.
 - **Your passwords are encrypted in your browser** before they are sent. The server keeps only scrambled data: it can't read a title, a note or a password, and neither can whoever runs it. Copying a password clears the clipboard after 30 seconds.
 - **Signing in to Void OS does not open the vault.** It opens only with its own **vault password**, a **passkey made for Void Pass** (different from the one you sign in with) or your **recovery key**. The vault locks again after 5 minutes of no use by default (Settings > Locking), when the tab is hidden for a few minutes, or with the Lock button.
-- **A forgotten vault password** can be replaced with the recovery key shown once when the vault is made. Lose the password and the recovery key and nothing can open it: there is no reset. (If it is truly gone, you can delete the vault with your Void OS sign-in password and start again.)
+- **A forgotten vault password** can be replaced with the recovery key shown once when the vault is made. Lose the password and the recovery key and nothing can open it: there is no reset. (If both are gone, you can delete the vault and start again: on the locked screen choose *Forgot the password?*, then *No recovery key either?*. It asks for your Void OS sign-in password and erases every item for good.)
 - **Security check:** weak, reused and old passwords and logins without 2FA are listed. *Check for breaches* compares your passwords with Have I Been Pwned; only the first 5 characters of each password's hash leave this server, never a password.
 - **Exporting:** the **Export** button (bottom of the sidebar) saves a CSV that other password managers and browsers can read (your vault password is asked first; it is plain text, so delete it after use; cards are not included), or the encrypted backup.
 - **On phones (Android app):** Void Pass is in the sidebar and as a launcher shortcut. Copied secrets are marked sensitive and cleared by the app itself, even in the background, and the screen can't be captured while Void Pass is open. Exports are saved to Downloads (on Android 9 and older, to the app's own folder, `Android/data/app.vessel/files/Download`). Passkeys don't work inside the app: unlock with the password. It needs HTTPS, like any browser.
@@ -2000,6 +2006,16 @@ sidebar button, and new messages that arrive by themselves without a refresh.
   no hidden data (GPS position, camera, appended code) survives, and anything that is not really a JPEG, PNG, WebP or GIF (an SVG,
   an HTML file renamed .png, a decompression bomb) is refused. Pictures are only shown to signed-in people, never publicly; you
   can remove yours, an admin can remove anyone's, and deleting an account deletes its picture.
+- **Voice calls** (direct chats). Sound goes straight between the two devices. While you talk, the card at the top has **Mute**, **Noise filter**, **Silence**
+  (stop hearing them), **Chat**, a slider for their volume, **Speaker** on an Android phone (app 1.0.31), and on a computer with more than one, a choice of
+  microphone and speaker. The arrow folds it down to mute and hang up. "Weak network" under the name means sound is being lost on the way.
+- **If your voice drops out or words are clipped,** turn **Noise filter** off. It is off on phones by default, because a phone's filter takes a quiet or
+  distant voice for noise; turn it on in a loud place. It is on by default on computers. The choice is remembered on that device.
+- **On an Android phone** (app 1.0.31 or newer) a call keeps the screen on, and goes on if you lock the phone or open another app; a "Call in progress"
+  notice shows while it does. With an older app, or in a phone's browser, leaving the page or letting the screen lock can cut your microphone.
+- **A long call costs the server nothing:** after the few messages that set it up, nothing goes through it (or through a Cloudflare Tunnel) until you hang up.
+  It uses about 650 KB a minute each way on each device. Two networks that can't reach each other directly need a relay (TURN); through one, that data is the
+  relay's to carry. Cloudflare's relay is free to 1,000 GB a month, then billed, which is over ten thousand hours of calls.
 - **Messages.** Text with the same light formatting as notifications (`**bold**`, `*italic*`, `` `code` ``, lists, quotes,
   links, `:emoji:` codes) and `||spoilers||`, which show the same dissolving noise Sessions uses to hide IP addresses until
   you tap them (previews and notifications never show spoiler text). Reply to a message, react with an emoji, edit your own
@@ -2053,6 +2069,10 @@ in a **direct message**. It answers in writing, and a voice message is also answ
 
 ### The bell
 
+The bell opens as a thin rod out of the button that grows into the panel (about 0.3 s), and closes the same way backwards; with reduced motion on it just appears.
+On a computer it grows up and out from the sidebar, on a phone down from the top bar. The three buttons at its top mark everything read, clear all, and open the
+notification settings.
+
 Everyone gets their own transfers (slow successes and every failure), app
 installs and updates, and anything done *to*
 their account (password reset, permission or rank change, a session signed out).
@@ -2084,8 +2104,12 @@ decline, or tap either end. A browser tab plays the sound only once you have cli
 - **It asks first.** With the default, *Those with #call in them*, a reminder you set by voice or in the Void AI panel is followed by **Call me** or
   **Just notify** (buttons, or say it). Nothing is asked if you already said ("…and call me", "…just notify"), or if the setting is *Every reminder of
   mine* or *Never*. The question waits 5 minutes; saying anything else drops it and the reminder only notifies. An assistant with an AI key is told to ask too.
-- **Choosing who rings in a test.** Beside **Test a call** pick **All my devices**, the browsers, one phone or one PC (a PC shows a notification, it
-  doesn't ring). The line under it says when a device may not ring. Two devices with the same name (a phone signed in twice) also say when each was last used.
+- **Choosing who rings in a test.** Beside **Test a call** pick **All my devices**, the browsers, one phone or one PC. The line under it says when a device
+  may not ring. Two devices with the same name (a phone signed in twice) also say when each was last used.
+- **A PC rings too** (Windows app 1.2.8 or newer, with **Void OS notifications** on): a window stays on top, rings with *Event Horizon* and has **Answer**
+  and **Decline**. **Answer** opens the call in the browser, where you answer it; the window itself can't, so that nothing but your own click ever opens a
+  microphone. It does this for chat calls as well. It doesn't take the keyboard, so a key you were typing can't answer by accident. An older app only shows a notification.
+- **In the bell**, a call's entry is there only while it rings, with **Answer**. A missed call leaves its own entry.
 - **The phone rings like it does for any call** (app 1.0.30 or newer): with the ringtone you have chosen on the phone, on the **ringtone volume**, whatever your notification and media volume are. In
   vibrate mode it only vibrates; in silent mode and in Do Not Disturb it stays quiet. On Android 14 and newer, allow the app to show calls full screen
   (its **Phone** page asks), or a locked phone shows only a small notification.

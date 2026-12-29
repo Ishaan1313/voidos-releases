@@ -72,7 +72,10 @@ export default {
     const incoming = new URL(request.url);
     let upstream;
     try {
-      upstream = new URL(incoming.pathname + incoming.search, target);
+      // Assigned, not resolved: resolving a path that starts with "//" would take it for another host.
+      upstream = new URL(target);
+      upstream.pathname = incoming.pathname;
+      upstream.search = incoming.search;
     } catch (e) {                                   // whatever is stored isn't a web address
       return offline("Void OS is offline", "The stored address isn't valid — restart Void OS so it stores a fresh one.", 503);
     }

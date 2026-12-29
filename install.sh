@@ -667,6 +667,10 @@ if [[ $UNINSTALL == 1 ]]; then
     ok "Removed the $SERVICE service"
   fi
   if [[ -e /usr/local/bin/voidos ]]; then as_root rm -f /usr/local/bin/voidos && ok "Removed the voidos command"; fi
+  if [[ -f $VOIDOS_DIR/settings/speech/docker-compose.yml ]] && command -v docker >/dev/null 2>&1; then     # speech on this server, and what it downloaded
+    as_root docker compose -f "$VOIDOS_DIR/settings/speech/docker-compose.yml" -p voidos-speech down -v --remove-orphans >>"$LOG" 2>&1 &&
+      rm -f "$VOIDOS_DIR/settings/speech/docker-compose.yml" && ok "Removed the speech service and its downloads" || true
+  fi
   if [[ -e $NM_KEEP ]]; then as_root rm -f "$NM_KEEP" && ok "Removed the keep-asking network setting"; fi
   rm -f "$RUN_HOME/.local/bin/voidos" 2>/dev/null || true
   rm -rf "$VENV" "$TOOLS" && ok "Removed the Python environment (.venv)"

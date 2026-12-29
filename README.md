@@ -1234,9 +1234,21 @@ a fixed, tested version of OpenClaw there, connects it, and you write to it on t
 - **Stopping it:** **Stop** or **Remove** on the card. **Panic** and switching **Assistants** off in Access Control refuse its requests at once and stop it.
 - **Be careful:** an assistant can be tricked by text it reads into doing what that text says, within what you allowed.
 
+### Speech on this server
+
+The listening and speaking can run on the Void OS server itself, such as a Raspberry Pi, with no node. **Settings → Assistants → Speech on this server** (Super User only). It is off until you switch it on.
+
+- **What runs here:** *Listening only*, or *Listening and speaking*.
+- **How it listens:** *Standard* (the server needs about 4 GB of memory), *Accurate* (6 GB) or *Light* (2 GB). A choice the server can't run is greyed out.
+- It needs Docker (the App Store needs it too), a 64-bit system, and about 3 to 5 GB of free space. The first start downloads about 1 GB (about 3 GB with Accurate) and can take several minutes; the card says when it is **Ready**.
+- Once ready, the microphone works in the assistant panel. With no assistant set up, you can say tasks and reminders (see [Commands without an AI key](#commands-without-an-ai-key)); with one, you can talk to it. It is used instead of the node's own speech.
+- No speech company gets your audio, and nothing said is written down. It speaks English.
+- **Test voice**, **Restart** and **Logs** are on the card. Switching it **Off** keeps the downloads for next time; **Delete what it downloaded** removes them. Switching *Assistants* off in Access Control stops it too.
+- How fast it is on a Pi has **not been measured**. On a small laptop (i3), 10 seconds of speech took about 1 second to read, and speaking a sentence took about as long as saying it or a little longer; expect a Pi to be slower.
+
 ### Calling it from anywhere (Ctrl+Shift+Space)
 
-With an assistant set up on a node (some requests need none: see [Commands without an AI key](#commands-without-an-ai-key)), the Super User can press **Ctrl+Shift+Space** (Cmd+Shift+Space on a Mac) anywhere in Void OS. A panel opens and a glowing border shows that
+With an assistant set up on a node, or [speech on this server](#speech-on-this-server) switched on (some requests need no assistant: see [Commands without an AI key](#commands-without-an-ai-key)), the Super User can press **Ctrl+Shift+Space** (Cmd+Shift+Space on a Mac) anywhere in Void OS. A panel opens and a glowing border shows that
 the assistant can see the page. Speak or type what you want; **Escape** or the shortcut closes it. While it thinks, a light circles the border. The border stays yellow when the assistant
 can't be used (none set up, its device offline, stopped or still starting).
 
@@ -1259,7 +1271,7 @@ shows which, and a red dot means it has something for you. The shortcut or a cli
 - The microphone needs Void OS opened over https (or on the same computer). The first start after setup downloads about 950 MB before it can hear and speak.
 
 **Hearing the answer.** When you speak a question, the answer is also read aloud in English, in the voice called Bella, made on your own device. Typed questions are answered in writing only.
-The speaker button at the top of the panel turns reading aloud off; **Test voice** on the Nodes page checks that it works.
+The speaker button at the top of the panel turns reading aloud off; **Test voice** on the Nodes page (or in Settings → Assistants, for speech on the server) checks that it works.
 
 - It starts reading as soon as the first sentence is written, without waiting for the rest, a few sentences at a time. It can take a sentence slower or faster, softer, lean on a word, or pause before a new subject. Lists, tables and code are not read out in full.
 - **Interrupt it** by starting to talk, or press the microphone button. It stops, and your next question tells it how far you heard. If it was still writing, it is stopped there. Say "stop" to just stop it. A cough or its own voice makes it pause and carry on.
@@ -2060,7 +2072,8 @@ anything, so this arrives when it is back, not while it is out.
 
 ### Calls from Void OS
 
-Void OS can ring you like a phone call: your phone and your open browser tabs ring. Slide the handle right to answer or left to decline, or tap either end.
+Void OS can ring you like a phone call: the phone app rings with your phone's own ringtone, and open browser tabs with the Void OS one. Slide the handle right to answer or left to
+decline, or tap either end. A browser tab plays the sound only once you have clicked somewhere on the page.
 
 - **Who can ring you.** Your own reminders from Notes, your assistant (it needs the permission to notify), and **Test a call**. Nobody else: a reminder
   someone else set for you never rings, and neither does a note someone else can write (shared from Notes with the right to edit, or in a vault under
@@ -2073,7 +2086,15 @@ Void OS can ring you like a phone call: your phone and your open browser tabs ri
   mine* or *Never*. The question waits 5 minutes; saying anything else drops it and the reminder only notifies. An assistant with an AI key is told to ask too.
 - **Choosing who rings in a test.** Beside **Test a call** pick **All my devices**, the browsers, one phone or one PC (a PC shows a notification, it
   doesn't ring). The line under it says when a device may not ring. Two devices with the same name (a phone signed in twice) also say when each was last used.
-- **Phone not ringing?** Update the Android app to 1.0.29 or newer and open it once. Versions 1.0.14 to 1.0.28 never registered for Google push.
+- **The phone rings like it does for any call** (app 1.0.30 or newer): with the ringtone you have chosen on the phone, on the **ringtone volume**, whatever your notification and media volume are. In
+  vibrate mode it only vibrates; in silent mode and in Do Not Disturb it stays quiet. On Android 14 and newer, allow the app to show calls full screen
+  (its **Phone** page asks), or a locked phone shows only a small notification.
+- **Your own ringtone in browsers.** Browsers ring with *Event Horizon*, the Void OS ringtone. Under **Calls from Void OS**, *Choose a file* (or drop one on the row) puts your own MP3,
+  WAV, OGG or M4A, up to 5 MB, in its place for your account only; *Use Event Horizon* removes it. The phone app is not affected: it uses the phone's ringtone.
+- **On a locked phone** you see a call screen and nothing else of Void OS. Answering reads the reason aloud and offers **Say again**, **Snooze 10 min**,
+  **Done** and **Hang up**. To talk with your assistant, or to answer a chat call, press **Unlock to talk** or answer and unlock the phone. The reason for
+  the call shows on the locked screen and is spoken when you answer, so anyone holding the phone can read and hear it.
+- **Phone not ringing?** Update the Android app to 1.0.30 or newer and open it once. Versions 1.0.14 to 1.0.28 never registered for Google push.
 - **On screen** the call shows the Void OS black hole, and its disc breaks up like a bad signal while something is being said.
 - **Answering.** It says why it called. For the Super User with an assistant that has a voice, you then just talk: it listens, answers aloud and listens
   again. Say **done** or **snooze** for the reminder, **bye** to hang up; it hangs up by itself after a minute and a half of quiet. Without an assistant the
@@ -2081,8 +2102,7 @@ Void OS can ring you like a phone call: your phone and your open browser tabs ri
   given to the voice as "Void Oh Ess", as voices read "OS" as a word; what is written stays "Void OS".
 - **A phone rings at once only with Instant delivery on** (the Android app's **Phone** page), or with Google push set up. Without either, the phone looks
   about every 15 minutes, by which time the call has given up. It needs app 1.0.28 or newer to ring as a call.
-- **While the app is open on its own Phone page a call isn't shown** (that page doesn't load the call screen). Any other page shows it, and with the app
-  closed or in the background it rings. Chat calls have the same limit.
+- **While the app is open on its own Phone page a chat call isn't shown** (that page doesn't load the call screen). A call from Void OS rings there too.
 - It rings for 45 seconds. A missed call that wasn't a reminder leaves a notice (a reminder keeps its own). One call at a time, at most 12 an hour.
 
 ### Email, Discord, Telegram and ntfy

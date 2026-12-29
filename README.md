@@ -1272,6 +1272,9 @@ It answers in formatted text (lists, tables, code with a copy button, links that
 - **Take you** to another page.
 - **Write and draw:** in Notes it writes in the open note, and in Draw it adds shapes, lines and text to the open board or slide. A pointer marked **Void AI** shows where it is working, and one
   **Ctrl+Z** takes back the whole answer. It never removes or moves what is already there on a drawing; in a note it can replace the text you have selected.
+- **Where others can see, it asks first.** For a note or board that someone else can open (**Shared**, another account's files, shared notes, a share
+  link, a board with members or a link) it shows what it would put there, with **Write it** or **Draw it**. Its own tools don't write in such places at
+  all: they are told to have you do it.
 - **Type a message** into the open chat. It is never sent for you.
 - **Ask before changing anything else.** Starting, stopping or restarting a container, or moving, renaming, trashing or making a folder in the folder you are looking at, appears as a button that says exactly what will
   happen. Nothing happens until you press it, and saying "yes" does not press it.
@@ -1787,6 +1790,9 @@ If the box can't finish, the card says so and why, with Cloudflare's error numbe
 
 The dashboard is laid out as one column: apps, what is up next, the server, then the quote. The clock and date are left to the phone's own status bar. Swipe in from the left edge of the screen to open the sidebar, and swipe left to close it (the menu button works as before). If your phone uses the left edge for *Back*, start the swipe a little way in.
 
+Folders are drawn by Void OS, so they look the same on a phone and a computer (the folder emoji differs between systems). The six number boxes of
+two-factor sign-in have the same rounded corners on both.
+
 The small dot in the bottom right corner of the dashboard shows another quote. Quotes come in random order, and this browser sees every one of its list before any comes round again. The dot is not there when you have chosen to keep one particular quote.
 
 ## ↕️ Sidebar order
@@ -2054,7 +2060,7 @@ anything, so this arrives when it is back, not while it is out.
 
 ### Calls from Void OS
 
-Void OS can ring you like a phone call: your phone and your open browser tabs ring, with **Answer** and **Decline**.
+Void OS can ring you like a phone call: your phone and your open browser tabs ring. Slide the handle right to answer or left to decline, or tap either end.
 
 - **Who can ring you.** Your own reminders from Notes, your assistant (it needs the permission to notify), and **Test a call**. Nobody else: a reminder
   someone else set for you never rings, and neither does a note someone else can write (shared from Notes with the right to edit, or in a vault under
@@ -2062,12 +2068,21 @@ Void OS can ring you like a phone call: your phone and your open browser tabs ri
 - **Which reminders.** **Settings > Account > Notifications > Calls from Void OS**: *Those with #call in them* (the default: write `#call` in the task or
   event), *Every reminder of mine*, or *Never*. Quiet hours hold a reminder back, so nothing rings then. A reminder that arrives late because the server
   was off doesn't ring. One that repeats until done rings again each time.
+- **It asks first.** With the default, *Those with #call in them*, a reminder you set by voice or in the Void AI panel is followed by **Call me** or
+  **Just notify** (buttons, or say it). Nothing is asked if you already said ("…and call me", "…just notify"), or if the setting is *Every reminder of
+  mine* or *Never*. The question waits 5 minutes; saying anything else drops it and the reminder only notifies. An assistant with an AI key is told to ask too.
+- **Choosing who rings in a test.** Beside **Test a call** pick **All my devices**, the browsers, one phone or one PC (a PC shows a notification, it
+  doesn't ring). The line under it says when a device may not ring. Two devices with the same name (a phone signed in twice) also say when each was last used.
+- **Phone not ringing?** Update the Android app to 1.0.29 or newer and open it once. Versions 1.0.14 to 1.0.28 never registered for Google push.
 - **On screen** the call shows the Void OS black hole, and its disc breaks up like a bad signal while something is being said.
 - **Answering.** It says why it called. For the Super User with an assistant that has a voice, you then just talk: it listens, answers aloud and listens
   again. Say **done** or **snooze** for the reminder, **bye** to hang up; it hangs up by itself after a minute and a half of quiet. Without an assistant the
-  screen reads the reason out with the device's own voice and has **Say again**, **Snooze 10 min**, **Done** and **Hang up**.
+  screen reads the reason out with the device's own voice and has **Say again**, **Snooze 10 min**, **Done** and **Hang up**. Spoken aloud, the name is
+  given to the voice as "Void Oh Ess", as voices read "OS" as a word; what is written stays "Void OS".
 - **A phone rings at once only with Instant delivery on** (the Android app's **Phone** page), or with Google push set up. Without either, the phone looks
   about every 15 minutes, by which time the call has given up. It needs app 1.0.28 or newer to ring as a call.
+- **While the app is open on its own Phone page a call isn't shown** (that page doesn't load the call screen). Any other page shows it, and with the app
+  closed or in the background it rings. Chat calls have the same limit.
 - It rings for 45 seconds. A missed call that wasn't a reminder leaves a notice (a reminder keeps its own). One call at a time, at most 12 an hour.
 
 ### Email, Discord, Telegram and ntfy

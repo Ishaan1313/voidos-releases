@@ -1343,6 +1343,7 @@ line "   ${C}${B}http://localhost:$PORT${R}"
 for ip in $IPS; do line "   ${C}http://$ip:$PORT${R}   ${D}from other devices on your network${R}"; done
 printf '\n'
 line "${B}First visit:${R} create your account — the first one becomes the Super User."
+line "${D}From outside your network (a public server or a tunnel) it asks for a code: ${R}${C}voidos setup-code${R}"
 [[ $ROLE == nexus ]] && line "${B}Add nodes:${R} sign in as the Super User and open ${B}Nodes${R} → ${B}Add node${R}."
 if [[ $F_docker == 1 && $RUN_USER != root && $OS == Linux ]] && ! id -nG "$(id -un)" | grep -qw docker; then
   line "${D}Docker in your own terminal needs a fresh login (the group was just added).${R}"

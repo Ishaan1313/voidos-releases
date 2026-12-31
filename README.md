@@ -114,7 +114,7 @@ Every option is listed by `bash "scripts/install.sh" --help` / `.\install.ps1 -H
 4. [PC sync (Windows app)](#-pc-sync-windows-app) and [cloud storage](#-cloud-storage)
 5. [External storage](#-external-storage)
 6. [Intercom](#-intercom)
-7. [Hive Network](#-hive-network) and [remote access](#-remote-access)
+7. [Hive Network](#-hive-network), [remote access](#-remote-access) and [WordPress](#-wordpress-on-this-server)
 8. [Users and permissions](#-users-and-permissions) — including [two-factor sign-in](#two-factor-sign-in)
 9. [Photos](#-photos)
 10. [Chat](#-chat)
@@ -213,6 +213,10 @@ Re-running the installer is safe: it keeps your `.env` and all data. Uninstallin
 
 The first account becomes the Super User, and it is created by whoever opens the page first.
 Create it straight after installing, before the address is shared.
+
+**On a server reached from the internet** (a public IP or a tunnel), setup also asks for a **setup code**, so a stranger
+can't claim a new server. Run `voidos setup-code` on the server to see it. From your home network or the server itself
+nothing is asked, and the code is deleted once the account exists.
 
 A few rules worth knowing:
 
@@ -385,6 +389,15 @@ by itself, with no restart. Accounts,
 settings and logs live in the Void OS folder, so Void OS itself keeps running. The folder has to be
 writable by the Void OS user for the marker to be created (without one, no check is done).
 Docker apps whose data is under the Files folder are not stopped.
+
+**The Super User keeps the server itself.** The system root (`/`, or the system drive on Windows) is not the storage
+drive, so Files still opens it: listing, reading, editing, uploading, copying, zipping and deleting all work there, and
+opening Files goes straight to it. Admins and everyone else still see "not present". How it works: the pause
+(`rootguard._gate`) is lifted only for a Super User request whose every path is in the system root
+(`rootguard._system_only`); `_safe()` still asks for the Super User and the Super User Key, and refuses any system path
+that leads back into the storage folder (with the drive away that is an empty mount point). The Recycle Bin stays paused.
+Temporary files (upload spooling, zips, document previews), which normally live on the storage drive, go to the app's
+`tmp/` folder until the drive is back.
 
 **Upgrading from an older version.** Older installs used `home/shared`,
 `home/personal` and `external`. On the first start they're renamed to `Shared`,
@@ -1413,7 +1426,7 @@ Immich, code-server) work cleanly.
 
 - Up to `VOID_MAX_APP_TUNNELS` (6) at once; only running tunnels count.
 - Addresses change on restart. **Void OS can give an app a fixed `name.you.workers.dev` address for you**:
-  in *Settings → App addresses → Fixed workers.dev addresses* paste a Cloudflare API token
+  in *Settings → App addresses → Fixed workers.dev addresses* paste a Cloudflare API token (or the Global API Key with your account's email, see *Token or Global API Key* below)
   (**Account › Workers Scripts › Edit**, **Account › Workers KV Storage › Edit**, **Account › Account Settings › Read**),
   then tick *Give it a fixed address on workers.dev* in the app's Edit dialog. Void OS uploads the
   Worker (the one in `scripts/cloudflare-worker-example.js`, bound to a KV namespace and `KEY_NAME=app_<tile id>`),
@@ -1488,11 +1501,51 @@ drop their address). An existing DNS record with the same name that Void OS didn
 create is never overwritten. If `VOID_SECRET_KEY` is changed the stored token
 can't be read and the domain has to be connected again.
 
+**Token or Global API Key.** Wherever Void OS asks for a Cloudflare token you can give your account's **Global API
+Key** instead (My Profile > API Tokens > Global API Key > View), together with the email you sign in to Cloudflare with.
+It needs no permissions setting up, and that is the catch: it can do **anything on your whole Cloudflare account**, every
+domain in it included, so whoever gets into your server gets all of that too. A token limited to the permissions above
+is the safer choice. To stop using a key: *Disconnect* in Void OS, then **Change** the key in Cloudflare.
+
 **Settings → App addresses** (Admins) lists every tile with how it is reached
 (your domain, a temporary link, or local only), whether it is online, a lock if
 the Access Gate is on, and Open / Copy / Edit buttons. It also shows the
 connected domain (or the form to connect one, so it can be done here as well as
 in a tile's dialog) and refreshes by itself while a tunnel is still connecting.
+
+### Void OS on your own domain (a server with a public IP)
+
+A VPS, or any server with a static public IP of its own, doesn't need a tunnel. **Settings > App addresses > Void OS on
+your domain** (Super User) puts the dashboard on a name such as `home-7f3a.example.com`, with Cloudflare in front. Your
+main domain and your other names are not touched, so a website can stay there.
+
+1. Connect your domain under *Your domain* on the same page (see the section above).
+2. In Cloudflare, edit that API token and add **Zone > SSL and Certificates > Edit**, **Zone > Origin Rules > Edit** and
+   **Zone > Config Rules > Edit**.
+3. Open port **8443** (TCP) in your server provider's firewall. With `ufw` on the server: `sudo ufw allow 8443/tcp`.
+4. Enter a name and the server's public IP, and press **Set it up**.
+5. Once it shows *Working* and you have signed in at the new address, press **Close port 7777 to the outside**.
+
+Void OS makes the DNS record, gets Cloudflare's free certificate, answers HTTPS itself on port 8443 (only Cloudflare is let
+in), and tells Cloudflare to send your name there, so the address has no port in it. Nothing needs root and no web server
+is installed.
+
+Before you switch an existing install:
+
+- **Passkeys belong to one address.** Those made at the old one, the Void Pass one included, won't work at the new one.
+  Make sure your password and recovery key work first.
+- Everyone signs in again, and the phone and Windows apps need the new address.
+- If *Verify you are human* is on, add the new name to its addresses first.
+
+**If the address stops working** and port 7777 is closed, sign in to the server over SSH and run `voidos address open`,
+then `voidos restart`. `voidos address off` removes the address altogether. The **Panic** button with *the dashboard's own
+tunnel* ticked shuts this address too; to release it without the address, open a tunnel from your computer
+(`ssh -L 7777:127.0.0.1:7777 you@server`) and use `http://localhost:7777`.
+
+Limits: the name is one level under your domain (Cloudflare's free certificate covers no more), it needs an IPv4 address,
+and it is not for a home connection whose public IP changes. A hard-to-guess name only hides the address; your password and
+two-factor protect it. **Docker apps publish their own ports**: on a public server close them in the provider's firewall,
+because `ufw` does not block them.
 
 ### Access Gate for tunneled apps
 
@@ -1539,6 +1592,35 @@ can't act on your behalf. If you deliberately call the API from another site you
 control, list it in `VOID_ALLOWED_ORIGINS`. Your own addresses need no listing: the dashboard's tunnel address and the Cloudflare Worker in `CF_WORKER_URL` are recognised automatically.
 
 ---
+
+## 📰 WordPress on this server
+
+A tab for a WordPress installed **directly on the server, not in Docker** (Linux, Super User only). Run one of these on
+the server, once:
+
+```
+sudo voidos wordpress setup                        # install a new site (Debian, Ubuntu, Raspberry Pi OS)
+sudo voidos wordpress setup --path /var/www/html   # look after one that is already there
+sudo voidos wordpress remove                       # take the tab's access away; the site stays
+```
+
+A new site gets Nginx, PHP, MariaDB and WordPress's own command tool (checked against its checksum), with its own user.
+The command asks for the site's name, an admin name and your email, and prints the admin password once.
+
+In the tab: start, stop and restart the three services; update WordPress, plugins and themes (a backup is made first);
+switch plugins and themes on or off or delete them; back up (by hand, daily or weekly), download and restore; set a
+WordPress user's password; read the error logs; publish the site on your domain (a dashboard tile with its own
+Cloudflare tunnel). Anything that changes the site or hands out its files asks for the Super User Key, when you set one.
+
+Good to know:
+
+- **Without Docker nothing boxes WordPress in.** A hacked plugin runs on the same system as Void OS. Setup checks that
+  the WordPress user can't read Void OS's settings or your files, and asks before closing them to it.
+- Backups stay on the server's system disk, in `/var/lib/voidos-wp/backups`. Download the ones you want to keep safe.
+- A new site answers on port 80 at the server's address at setup time. If that address changes, set it again in the tab.
+- On a server with a public IP, close port 80 in the provider's firewall if the site should only be reached through
+  its published name.
+- One site per server.
 
 ## 👥 Users and permissions
 
@@ -1686,6 +1768,9 @@ address. The server can keep running; run them as the same user that owns the
 | `voidos signout <user>` / `--all` | end sessions and unlink phone, PC and Discord |
 | `voidos make-superuser <user>` | hand the Super User title to an Admin (the old one becomes an Admin and is signed out, which also closes their open Terminal) |
 | `voidos reset-super-user-key` | set the Super User Key, or `--remove` it (restart to apply; the old name `reset-terminal-password` still works) |
+| `voidos setup-code` | the code asked when a new server is set up from the internet |
+| `sudo voidos wordpress setup` | WordPress on this server, managed from its own tab |
+| `voidos address` | your own address on a public server; `open` lets port 7777 be reached again, `off` removes the address |
 | `voidos doctor` | checks Python, folders, free space, `.env`, the secret key, the Super User, unreadable two-factor secrets, the port and helper programs |
 | `voidos backup [folder]` | a zip of `settings/` and `.env` (private to you: it holds accounts and the secret key) |
 | `voidos start`, `stop`, `restart`, `status`, `logs`, `update` ... | Linux and macOS: run the server (`voidos help`) |
@@ -2198,6 +2283,9 @@ place rather than duplicating it.
 |---|---|---|
 | `VOID_SECRET_KEY` | — | Signs sign-ins and encrypts saved secrets |
 | `VOID_PORT` | `7777` | Web port |
+| `VOID_BIND` | every address | Which address the web port listens on; `127.0.0.1` = this computer only |
+| `VOID_HTTPS_PORT` | `8443` | HTTPS port for your own address on a public server |
+| `VOID_WP_CONFIG` | `/etc/voidos/wordpress.json` | Where the WordPress setup command wrote its settings |
 | `VOID_NAME` | `Void OS` | Name in the title and top bar |
 | `VOID_FILE_ROOT` | `~/voidos-files` | Root of the Files tab (an older install without it keeps your home folder) |
 | `VOID_APP_DATA_DIR` | `<FILE_ROOT>/app-data` | Where App Store apps keep data |

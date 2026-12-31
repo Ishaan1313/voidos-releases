@@ -114,7 +114,7 @@ Every option is listed by `bash "scripts/install.sh" --help` / `.\install.ps1 -H
 4. [PC sync (Windows app)](#-pc-sync-windows-app) and [cloud storage](#-cloud-storage)
 5. [External storage](#-external-storage)
 6. [Intercom](#-intercom)
-7. [Hive Network](#-hive-network), [remote access](#-remote-access) and [WordPress](#-wordpress-on-this-server)
+7. [Hive Network](#-hive-network), [remote access](#-remote-access), [WordPress](#-wordpress-on-this-server) and [Firewall](#-firewall)
 8. [Users and permissions](#-users-and-permissions) — including [two-factor sign-in](#two-factor-sign-in)
 9. [Photos](#-photos)
 10. [Chat](#-chat)
@@ -1497,9 +1497,25 @@ dash.cloudflare.com/profile/api-tokens → *Create Custom Token*):
 **Account › Cloudflare Tunnel › Edit**, **Zone › DNS › Edit**, **Zone › Zone › Read**.
 It is stored encrypted and never shown again. The domain is connected once and
 shared by every tile; *Disconnect domain* removes it (after the tiles using it
-drop their address). An existing DNS record with the same name that Void OS didn't
-create is never overwritten. If `VOID_SECRET_KEY` is changed the stored token
+drop their address). If `VOID_SECRET_KEY` is changed the stored token
 can't be read and the domain has to be connected again.
+
+**Main domain, `www` and other names.** A tile can take the domain itself (`example.com`), `www.example.com` or any other
+name one level under it (Cloudflare's free certificate covers no deeper), so a container's port can serve your main site.
+One tile has one name: for both `example.com` and `www.example.com`, make two tiles for the same port. Mail and text
+records on a name stay as they are.
+
+**Sending `www` to the main domain (or back).** With `example.com` or `www.example.com` as a tile's address, tick
+*Also send ... here*. Void OS makes a permanent (301) redirect rule in your Cloudflare, keeping the path, so one tile
+serves both names and search engines see one site. The token needs **Zone > Single Redirect > Edit** as well; without it
+the address still works and you are told what to add. Unticking, changing the address or deleting the tile removes the
+rule. Cloudflare's free plan allows a limited number of such rules. (The WordPress tab's *Publish on your domain* offers
+the same box.)
+
+**A name that already has a record.** Void OS shows what is there (type, where it points, whether it goes through
+Cloudflare, its note, when it was added and whether Void OS made it) and leaves it alone. The **Super User** can choose to
+replace it, with their Void OS password; wrong passwords count towards the sign-in lockout. What was there is written to
+the activity log, and if the new record can't be made the old one is put back.
 
 **Token or Global API Key.** Wherever Void OS asks for a Cloudflare token you can give your account's **Global API
 Key** instead (My Profile > API Tokens > Global API Key > View), together with the email you sign in to Cloudflare with.
@@ -1612,6 +1628,32 @@ switch plugins and themes on or off or delete them; back up (by hand, daily or w
 WordPress user's password; read the error logs; publish the site on your domain (a dashboard tile with its own
 Cloudflare tunnel). Anything that changes the site or hands out its files asks for the Super User Key, when you set one.
 
+**After updating Void OS, run `sudo voidos wordpress setup` once more.** The two features below need it; the tab says so.
+
+The tab has a switch under **Access Control > Features**. Off, the page and its addresses are refused; the site itself is
+left as it is (moved admin pages, a maintenance page and scheduled backups all carry on).
+
+**Admin pages on their own address.** *Move the admin pages* puts `/wp-admin` and the sign-in page on another port, and
+takes them off the site, where they then answer 404 (the password box of a protected post keeps working).
+
+- With your domain connected, give them a name of their own (`admin.example.com`): it gets a dashboard tile and its own
+  Cloudflare tunnel, and the port answers this computer only.
+- Without a name the port answers **your own home or private network only** (Tailscale included), and only when you call
+  the server by its own address or name (`http://192.168.1.10:8081`). A server rented on the internet needs a name.
+
+*Put them back* undoes it. While they are moved: XML-RPC is closed on the site (the WordPress phone app and Jetpack use
+it), visitors can't register or reset a password on the site, the link in WordPress's "your site has a critical error"
+email points at the old address (change the name in it by hand), and if Void OS is down the admin pages are unreachable.
+To undo everything by hand, delete `wp-content/mu-plugins/voidos-front.php`. Sign-in forms that plugins put on the site
+itself (a shop's *My account*) keep working there. An admin name can be found by others: for more protection put
+Cloudflare Access in front of it.
+
+**Maintenance.** Add your own 404 page (one HTML file with its styles inside, up to 512 KB), then *Take the site down*.
+Visitors get your page with a 404. You still see the site at the admin address, or, with the admin pages not moved, when
+signed in to WordPress as someone who can write. Scheduled tasks keep running and uploaded pictures keep loading. A page
+cache plugin may go on showing saved pages (the tab warns about it), and search engines drop pages that answer 404 for
+days, so keep it short.
+
 Good to know:
 
 - **Without Docker nothing boxes WordPress in.** A hacked plugin runs on the same system as Void OS. Setup checks that
@@ -1621,6 +1663,31 @@ Good to know:
 - On a server with a public IP, close port 80 in the provider's firewall if the site should only be reached through
   its published name.
 - One site per server.
+
+## 🧱 Firewall
+
+**Firewall** in the side bar (Super User, Linux) manages the server's firewall, `ufw`. Set it up once on the server:
+
+```bash
+sudo voidos firewall setup
+```
+
+It installs `ufw` if needed and does not switch it on. On the page you can:
+
+- turn the firewall on and off, and choose what happens to connections no rule covers;
+- add rules (allow, block, refuse or rate-limit a port, a range or an address) with ready-made choices for common services;
+- see which programs are listening and who can reach each one, and open or close them from there;
+- see what was blocked in the last day.
+
+**You can't easily lock yourself out.** A change that could cut you off shows a countdown and is undone after 60 seconds
+unless you press **Keep**. SSH and Void OS's own ports are opened before the firewall goes on, and a rule that would shut
+out the device you are using is refused. Changing anything needs the Super User Key, if you have one.
+
+**Two things to know.** Ports published by Docker containers are reachable whatever `ufw` says (the page tells you which).
+And anyone who can run commands as the account Void OS runs as, through the Terminal for instance, can change the firewall
+without the page. `sudo voidos firewall remove` takes the page's access away and leaves the firewall as it is.
+
+---
 
 ## 👥 Users and permissions
 
@@ -1700,6 +1767,13 @@ intercom connections are closed, cloud sync pauses, tunnels are shut down; a war
 photos, links and files stay exactly where they are and are back when you switch the feature on. What is off is remembered
 across restarts, and switching one off or on is written to the activity log. Signing in, Files, Settings, Access Control,
 Sessions, updates and Panic have no switch, so there is always a way back. **Turn everything back on** resets all of them.
+
+*For a new feature:* mark whatever belongs to it with `data-feature="<id>"` (several ids, separated by spaces, hide it when
+any of them is off) and add the rule in `app.css`. The page applies the switches from its first paint; until this was added
+(31 December 2026) they took effect only when one was flipped, so after a reload every hidden card came back. A Settings
+page or heading with nothing left under it hides itself (`featPages`). The assistant's button needs both *Assistants* and
+*Hive Network*, because it is reached through `/api/hive`. Settings cards that are hidden still ask the server for their
+contents and are refused; nothing is shown for that.
 
 ### Live enforcement
 
@@ -2163,7 +2237,10 @@ in a **direct message**. It answers in writing, and a voice message is also answ
 
 The bell opens as a thin rod out of the button that grows into the panel (about 0.3 s), and closes the same way backwards; with reduced motion on it just appears.
 On a computer it grows up and out from the sidebar, on a phone down from the top bar. The three buttons at its top mark everything read, clear all, and open the
-notification settings.
+notification settings. Changes while it is open are animated: removed items slide out, the rest move up, the panel
+shrinks or grows smoothly and new items drop in.
+
+### Who gets what
 
 Everyone gets their own transfers (slow successes and every failure), app
 installs and updates, and anything done *to*
@@ -2406,6 +2483,11 @@ close with Void OS. File names follow Windows rules; uploads are renamed to fit
 tools and starts Void OS at login with launchd. Install Docker Desktop yourself for
 the App Store. USB/SMB/NFS mounting and the Bluetooth intercom are Linux/Windows
 features.
+
+**Copying over plain http.** Browsers give pages their clipboard only over https and on `localhost`, so a server opened
+by its address on your own network had Copy buttons that did nothing. `static/ui/copy.js`, loaded first on the app, Notes,
+Draw and Photos pages, supplies `navigator.clipboard.writeText` there (it does nothing where the browser has its own).
+Reading the clipboard and copying pictures still need https, and so does Void Pass as a whole.
 
 **Performance.** On Linux and macOS Void OS runs under **Gunicorn** with one worker
 and `VOID_THREADS` (32) threads, sized for a household or small group. Open tabs,

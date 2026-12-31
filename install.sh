@@ -662,9 +662,12 @@ if [[ $UNINSTALL == 1 ]]; then
   elif [[ -f /etc/systemd/system/$SERVICE.service ]]; then
     need_root || fail "Removing the service needs sudo."
     as_root systemctl disable --now "$SERVICE" >>"$LOG" 2>&1 || true
-    as_root rm -f "/etc/systemd/system/$SERVICE.service" "/etc/sudoers.d/voidos-mount"
+    as_root rm -f "/etc/systemd/system/$SERVICE.service" "/etc/sudoers.d/voidos-mount" "/etc/sudoers.d/voidos-firewall" /etc/voidos/firewall.json /usr/local/lib/voidos/fw-helper
     as_root systemctl daemon-reload || true
     ok "Removed the $SERVICE service"
+    if [[ -f /etc/voidos/wordpress.json ]]; then      # (also gives WordPress its own admin pages back, if they were moved)
+      as_root bash "$VOIDOS_DIR/scripts/wordpress-setup.sh" remove >>"$LOG" 2>&1 && ok "Removed the WordPress tab's access" || true
+    fi
   fi
   if [[ -e /usr/local/bin/voidos ]]; then as_root rm -f /usr/local/bin/voidos && ok "Removed the voidos command"; fi
   if [[ -f $VOIDOS_DIR/settings/speech/docker-compose.yml ]] && command -v docker >/dev/null 2>&1; then     # speech on this server, and what it downloaded

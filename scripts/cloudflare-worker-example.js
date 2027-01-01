@@ -176,9 +176,9 @@ async function site(request, env) {
   if (pass) headers.set("X-Void-Pin", pass[1]);                                                       // (only this one cookie, and only as this header)
   let body;
   if (pinForm) {                                                                                       // a PIN form is a few characters: nothing larger is passed on
-    if (Number(request.headers.get("Content-Length") || 0) > 2048) return new Response("Too large", { status: 413, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    if (Number(request.headers.get("Content-Length") || 0) > 8192) return new Response("Too large", { status: 413, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
     body = await request.text();
-    if (body.length > 2048) return new Response("Too large", { status: 413, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    if (body.length > 8192) return new Response("Too large", { status: 413, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
     headers.set("Content-Type", "application/x-www-form-urlencoded");
   }
   headers.set("X-Void-Site", env.SITE_KEY || "");

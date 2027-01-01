@@ -672,6 +672,10 @@ Uninstalling keeps the app's data unless you tick *also delete data* and type
 the app's name. On Windows, a few community apps pass through Linux devices
 (USB/Zigbee sticks, GPUs) that Docker Desktop can't provide.
 
+**Logos** are each project's own. Take them from the project or from `homarr-labs/dashboard-icons` (SVG), never draw a
+stand-in. Check the file has no script, event handler or outside link, and put a dark or transparent logo on a white square
+so it shows on the dark theme. Stable Diffusion's web UI has no official logo, so its icon is not one.
+
 **Containers** lists every container with Start, Stop, Restart, Logs, Rebuild and
 Remove (optionally deleting the image too, unless another container uses it).
 **Rebuild** re-creates a container from its compose file
@@ -1579,6 +1583,9 @@ Gated tiles show a lock.
   keeps working.
 - The unlock cookie works only for that one app and its current PIN; changing
   the PIN signs everyone out of that app.
+- With **Human check on sign-in** on, the PIN page also asks Cloudflare's *Verify you are human* box, at the addresses that
+  check lists (your domain, your workers.dev address). A random `trycloudflare.com` link can't be listed, so it isn't asked
+  there: someone who knows an app's raw link can reach its PIN page without the box.
 - Wrong guesses lock out the visitor, and a gate-wide limit stops guessing from many
   addresses. Unlocks and failures appear in the Activity Log.
 - It's an extra layer, not a replacement for the app's own login, and not
@@ -1765,15 +1772,9 @@ settings cards disappear in every open tab and in the Android app, every address
 connections, public `/p/` and `/s/` links) answers "turned off", and what it had running is stopped (open terminals and
 intercom connections are closed, cloud sync pauses, tunnels are shut down; a warning says so first). Nothing is deleted: messages,
 photos, links and files stay exactly where they are and are back when you switch the feature on. What is off is remembered
-across restarts, and switching one off or on is written to the activity log. Signing in, Files, Settings, Access Control,
+across restarts, and switching one off or on is written to the activity log. Switching one back on brings it back just
+as quickly, in every open tab, with nothing reloaded. Signing in, Files, Settings, Access Control,
 Sessions, updates and Panic have no switch, so there is always a way back. **Turn everything back on** resets all of them.
-
-*For a new feature:* mark whatever belongs to it with `data-feature="<id>"` (several ids, separated by spaces, hide it when
-any of them is off) and add the rule in `app.css`. The page applies the switches from its first paint; until this was added
-(31 December 2026) they took effect only when one was flipped, so after a reload every hidden card came back. A Settings
-page or heading with nothing left under it hides itself (`featPages`). The assistant's button needs both *Assistants* and
-*Hive Network*, because it is reached through `/api/hive`. Settings cards that are hidden still ask the server for their
-contents and are refused; nothing is shown for that.
 
 ### Live enforcement
 
@@ -1966,7 +1967,10 @@ Optional and **off** until the Super User switches it on (**Settings → Securit
 1. Enter the public names your server is reached by, then press **Create it for me** (it uses the Cloudflare account connected under *App addresses*; the token needs **Account → Turnstile → Edit**), or paste the keys of a widget you made yourself.
 2. Switch it on from one of those public addresses: you pass the box once, which proves the keys and the address work. Changing keys or addresses switches it off until you pass it again.
 
-Only visitors from the internet are asked. At home or over Tailscale there is no box, so a problem with Cloudflare can't keep you out; if it ever does, delete `settings/human_check.json` and the check is off. Visitors' browsers contact Cloudflare. It covers password sign-in on the web page; passkeys don't need it, and network drive (WebDAV) sign-ins are not covered (they keep their own limits).
+It also guards the **PIN pages of websites and app tiles**: there the box is shown at the listed addresses (to anyone who
+uses them, at home included), and a PIN isn't looked at until it has passed.
+
+On the sign-in page only visitors from the internet are asked. At home or over Tailscale there is no box, so a problem with Cloudflare can't keep you out; if it ever does, delete `settings/human_check.json` and the check is off. Visitors' browsers contact Cloudflare. It covers password sign-in on the web page; passkeys don't need it, and network drive (WebDAV) sign-ins are not covered (they keep their own limits).
 
 If the box can't finish, the card says so and why, with Cloudflare's error number: it loads blank for a moment (the card shows *Loading* or *Still checking*), gets one fresh try, then gives up and brings the form back with the message. **Esc** or **Back** leaves at any time. A number starting **1102** means the widget doesn't cover the address you used; **4000**/**1101** a wrong site key; **600** that Cloudflare couldn't clear that browser or network (try another).
 
@@ -2003,7 +2007,8 @@ With the list or an item in focus, **C** copies the password (or card number) an
 
 ## 🌐 Websites
 
-Publish a folder from Files as a public website on its own `name.<you>.workers.dev` address. For **Admins and the Super User only** (a guest
+Publish a folder from Files as a public website, on its own `name.<you>.workers.dev` address or, on a server with a public
+IP, on a name of your own domain (see *On your own domain* below). For **Admins and the Super User only** (a guest
 has no Websites page and the API refuses them); it can be switched off in Access Control > Features. It needs your Cloudflare account connected once
 for Workers (Settings > App addresses), the same as every other fixed address.
 
@@ -2014,6 +2019,17 @@ for Workers (Settings > App addresses), the same as every other fixed address.
 Which folder: a folder of your own **My Files** (not My Files itself), a folder on a connected drive, and, for the Super User, any other folder of the
 files area. **Shared is refused for Admins** (every account can change files there, so anyone could change what the site shows). It is checked again on
 **every visit** against the owner's current account: a folder that moved out of scope, or an owner who lost the rank, stops being served at once.
+
+**On your own domain** (Super User, your own websites, a server with a static public IPv4). Press **Your domain** on a
+site and type a name: `blog.example.com`, or `example.com` itself. Void OS answers visitors itself, through Cloudflare,
+with no tunnel and no workers.dev. It makes a proxied A record, Cloudflare's origin certificate, and the rules that send
+the name to port 8443; for the main domain or `www` it can make the other one redirect. Open port **8443** in your server
+provider's firewall. The Cloudflare token needs **DNS**, **SSL and Certificates**, **Origin Rules** and **Config Rules**
+(Edit), and **Single Redirect** for the `www` box. **Remove** (or deleting the site) takes all of it away again.
+
+The folder must be one only you can write: Shared and other accounts' folders are refused, because a page on your domain
+can leave cookies for the whole domain. Cloudflare may keep a public site's pictures and styles for five minutes after you
+change them. The **Panic** button closes port 8443, websites included.
 
 What keeps it safe:
 

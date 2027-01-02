@@ -1920,6 +1920,10 @@ A notes app inside Void OS (open it from the sidebar, or go to `/notes`). It can
 - **Vaults.** A vault is a folder anywhere in your Files that holds your notes as plain `.md` files, so they open in any other app too; Void OS keeps no second copy.
   Make one (a new folder somewhere you choose, with the file picker) or open an existing folder. Vaults are private to the account that made them,
   and everything in one goes through the same access rules as the Files page, plus a check that nothing leaves the vault folder (no `..`, no link or junction that leads out).
+- **One note on its own.** *Open in Notes* on a `.md` file that is in none of your vaults asks: **Open just this note**, or open its
+  folder as a vault. A note on its own can be read and changed, and nothing else: nothing beside it is listed or searched, no
+  history or settings folder is made next to it, and it is renamed or deleted in Files. Whoever may open a file in Files may
+  open it this way, so a Super User can open another account's note.
 - **Three views.** *Live Preview* (formatting appears as you type; the Markdown marks come back where the cursor is), *Source mode* and the *Reading view*. Notes save by themselves; if a note
   was changed somewhere else you choose which version to keep, and earlier versions are kept (at most one every 5 minutes) under *Version history*.
 - **Markdown.** Headings, bold, italic, `==highlight==`, `~~strikethrough~~`, task lists, tables, code blocks with highlighting, footnotes, `$maths$` (KaTeX), Mermaid diagrams, callouts
@@ -1940,7 +1944,7 @@ A notes app inside Void OS (open it from the sidebar, or go to `/notes`). It can
 
 - **Locked notes.** A note's menu has **Lock note…**: it asks for a password (typed twice, at least 8 characters) and the note is encrypted in its file. Opening it shows a card that asks for the password; once entered the note edits and saves like any other, and **Lock now** (in the note's menu), 10 minutes without a key press or click, or 3 minutes in a hidden tab lock it again. **Change lock password…** and **Remove lock…** (the note becomes plain text) are in the same menu. The password is **never stored and can't be recovered**: forget it and the note is gone. Only the owner of a vault can lock or unlock; someone it is shared with can open and edit a locked note if they know the password.
   - **What stays visible:** the file name, where it is, its size and when it changed, and anything attached to it (pictures and files are separate and not locked). **What is hidden:** the text, so also its links, tags, headings, tasks, dates and reminders, the search (a locked note matches by name only), and its earlier versions (deleted when it is locked).
-  - A locked note can't be copied (Make a copy) or turned into a drawing. Six wrong passwords in ten minutes for one note pause further tries on it for a few minutes, counted for the file itself: another spelling of its name, another route or another account that can reach it all share the count.
+  - A locked note can't be copied (Make a copy) or turned into a drawing. To lock a note, open its folder as a vault: one opened on its own can't be locked. Six wrong passwords in ten minutes for one note pause further tries on it for a few minutes, counted for the file itself: another spelling of its name, another route or another account that can reach it all share the count.
 
 ### Calendar
 
@@ -2020,15 +2024,16 @@ Which folder: a folder of your own **My Files** (not My Files itself), a folder 
 files area. **Shared is refused for Admins** (every account can change files there, so anyone could change what the site shows). It is checked again on
 **every visit** against the owner's current account: a folder that moved out of scope, or an owner who lost the rank, stops being served at once.
 
-**On your own domain** (Super User, your own websites, a server with a static public IPv4). Press **Your domain** on a
+**On your own domain** (Super User, your own websites, a server with a static public IPv4). Tick **Use my own domain**
+in *New website* (no workers.dev address is made then), or press **Your domain** on a
 site and type a name: `blog.example.com`, or `example.com` itself. Void OS answers visitors itself, through Cloudflare,
 with no tunnel and no workers.dev. It makes a proxied A record, Cloudflare's origin certificate, and the rules that send
 the name to port 8443; for the main domain or `www` it can make the other one redirect. Open port **8443** in your server
 provider's firewall. The Cloudflare token needs **DNS**, **SSL and Certificates**, **Origin Rules** and **Config Rules**
 (Edit), and **Single Redirect** for the `www` box. **Remove** (or deleting the site) takes all of it away again.
 
-The folder must be one only you can write: Shared and other accounts' folders are refused, because a page on your domain
-can leave cookies for the whole domain. Cloudflare may keep a public site's pictures and styles for five minutes after you
+The folder must be one only you can write: Shared, other accounts' folders and **Received** (where upload links put files)
+are refused, because a page on your domain can leave cookies for the whole domain. Cloudflare may keep a public site's pictures and styles for five minutes after you
 change them. The **Panic** button closes port 8443, websites included.
 
 What keeps it safe:
